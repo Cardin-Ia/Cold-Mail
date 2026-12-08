@@ -216,6 +216,20 @@ def test_gmail_mode_reads_the_real_database_on_localhost(gmail_app):
     assert emails[0]["follow_up"] == "due"  # sent Dec 1, today is Dec 8
 
 
+def test_gmail_mode_answers_a_host_listed_in_allowed_hosts(tmp_path):
+    settings = Settings(
+        _env_file=None,
+        app_mode=Mode.GMAIL,
+        database_path=tmp_path / "real.db",
+        allowed_hosts="my-laptop.tail1234.ts.net",
+    )
+    app = create_app(settings, clock=fixed_clock)
+    with TestClient(app, base_url="https://my-laptop.tail1234.ts.net") as phone:
+        assert phone.get("/api/emails").status_code == 200
+    with TestClient(app, base_url="http://evil.example") as other:
+        assert other.get("/api/emails").status_code == 400
+
+
 @pytest.mark.parametrize("host", ["tracker.onrender.com", "192.168.1.20", "evil.example"])
 def test_gmail_mode_refuses_requests_not_addressed_to_localhost(gmail_app, host):
     with TestClient(gmail_app, base_url=f"http://{host}") as remote:

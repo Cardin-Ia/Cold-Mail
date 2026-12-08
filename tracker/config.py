@@ -6,12 +6,16 @@ APP_MODE=demo regardless of what any file says.
 
 from __future__ import annotations
 
+import re
 from enum import StrEnum
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# A plain DNS name: no scheme, port, path or wildcard.
+_HOST_NAME = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*")
 
 
 class Mode(StrEnum):
@@ -35,6 +39,11 @@ class Settings(BaseSettings):
     google_client_secret: SecretStr = SecretStr("")  # SecretStr hides it in logs and reprs
     google_token_path: Path = Path("secrets/token.json")
 
+    # In gmail mode the web server only answers requests addressed to localhost.
+    # Extra host names it may answer to, comma-separated: for example your
+    # laptop's Tailscale name, to open the app on your phone (see the README).
+    allowed_hosts: str = ""
+
     @field_validator("timezone")
     @classmethod
     def _known_timezone(cls, value: str) -> str:
@@ -43,6 +52,22 @@ class Settings(BaseSettings):
         except (ZoneInfoNotFoundError, ValueError) as exc:
             raise ValueError(f"unknown timezone {value!r}, e.g. America/Los_Angeles") from exc
         return value
+
+    @field_validator("allowed_hosts")
+    @classmethod
+    def _plain_host_names(cls, value: str) -> str:
+        hosts = [host.strip().lower() for host in value.split(",") if host.strip()]
+        for host in hosts:
+            if not _HOST_NAME.fullmatch(host):
+                raise ValueError(
+                    f"{host!r} isn't a plain host name like my-laptop.tail1234.ts.net "
+                    "(no https://, port, path or *)"
+                )
+        return ",".join(hosts)
+
+    @property
+    def extra_hosts(self) -> list[str]:
+        return [host for host in self.allowed_hosts.split(",") if host]
 
     @property
     def tz(self) -> ZoneInfo:

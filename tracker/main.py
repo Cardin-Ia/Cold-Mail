@@ -163,9 +163,12 @@ def create_app(settings: Settings | None = None, clock: Clock = utc_now) -> Fast
     app.state.database_path = database_path
 
     if settings.app_mode is Mode.GMAIL:
-        # Real data never leaves this machine: refuse any request that wasn't
-        # addressed to localhost, even if the server is accidentally exposed.
-        app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)
+        # Real data stays on your devices: refuse any request that wasn't addressed
+        # to localhost or a host name you listed in ALLOWED_HOSTS, even if the
+        # server is accidentally exposed. This also blocks DNS rebinding, where a
+        # web page points its own domain at 127.0.0.1 to read local servers.
+        allowed = [*LOCAL_HOSTS, *settings.extra_hosts]
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):

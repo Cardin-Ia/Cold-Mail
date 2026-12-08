@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from datetime import UTC, datetime
 
 from tracker import db
@@ -23,29 +24,12 @@ def cmd_auth(settings: Settings, _args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_sync(settings: Settings, _args: argparse.Namespace) -> int:
-    from tracker import gmail
-    from tracker.sync import sync
-
-    try:
-        try:
-            creds = gmail.load_credentials(settings)
-        except gmail.LoginRequired as exc:
-            print(f"{exc} Opening your browser to sign in…")
-            creds = gmail.login(settings)
-    except gmail.ConfigError as exc:
-        print(exc, file=sys.stderr)
+def cmd_sync(settings: Settings, args: argparse.Namespace) -> int:
+    if args.every:
+        return sync_repeatedly(settings, args.every)
+    report = sync_once(settings, can_sign_in=True)
+    if report is None:
         return 1
-
-    with db.session(settings.database_path) as conn:
-        report = sync(
-            gmail.GmailClient(creds),
-            conn,
-            query=settings.gmail_query,
-            now=datetime.now(UTC),
-            lookback_days=settings.sync_lookback_days,
-        )
-
     print(
         f"Synced: {len(report.new_emails)} new cold emails, "
         f"{len(report.status_changes)} status changes, "
@@ -56,7 +40,68 @@ def cmd_sync(settings: Settings, _args: argparse.Namespace) -> int:
     if settings.app_mode is Mode.DEMO:
         print("Note: APP_MODE is demo, so the web app shows fake data. Set APP_MODE=gmail in .env.")
     print()
-    return cmd_summary(settings, _args)
+    return cmd_summary(settings, args)
+
+
+def sync_once(settings: Settings, *, can_sign_in: bool):
+    """One sync. Returns its report, or None if it couldn't run (a message says why).
+
+    With `can_sign_in`, an expired or missing token opens the browser to sign in.
+    Without it (repeated syncs while you may be away), it says what to run instead:
+    a sign-in page would wait forever for someone to click.
+    """
+    from tracker import gmail  # here so `serve` works without Google's libraries
+    from tracker.sync import sync
+
+    try:
+        try:
+            creds = gmail.load_credentials(settings)
+        except gmail.LoginRequired as exc:
+            if not can_sign_in:
+                print(f"{exc} Run `python -m tracker auth` to sign in again.", file=sys.stderr)
+                return None
+            print(f"{exc} Opening your browser to sign in…")
+            creds = gmail.login(settings)
+    except gmail.ConfigError as exc:
+        print(exc, file=sys.stderr)
+        return None
+
+    with db.session(settings.database_path) as conn:
+        return sync(
+            gmail.GmailClient(creds),
+            conn,
+            query=settings.gmail_query,
+            now=datetime.now(UTC),
+            lookback_days=settings.sync_lookback_days,
+        )
+
+
+def sync_repeatedly(settings: Settings, minutes: int, sleep=time.sleep) -> int:
+    """Sync now and then every `minutes` minutes, until Ctrl+C.
+
+    Keeps the app current while it's open on your phone. A failed run (network
+    down, Gmail hiccup, expired sign-in) is reported and the next one tries again.
+    """
+    print(f"Syncing every {minutes} minutes. Press Ctrl+C to stop.")
+    first = True
+    try:
+        while True:
+            started = datetime.now()
+            try:
+                report = sync_once(settings, can_sign_in=first)
+            except Exception as exc:  # one bad run must not end the loop
+                print(f"{started:%H:%M} sync failed: {exc!r}", file=sys.stderr)
+            else:
+                if report is not None:
+                    print(
+                        f"{started:%H:%M} {len(report.new_emails)} new, "
+                        f"{len(report.status_changes)} status changes"
+                    )
+            first = False
+            sleep(minutes * 60)
+    except KeyboardInterrupt:
+        print("\nStopped.")
+        return 0
 
 
 def cmd_summary(settings: Settings, _args: argparse.Namespace) -> int:
@@ -89,11 +134,26 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+def minutes_type(text: str) -> int:
+    minutes = int(text)
+    if not 1 <= minutes <= 24 * 60:
+        raise argparse.ArgumentTypeError("must be between 1 and 1440 minutes")
+    return minutes
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m tracker", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("auth", help="sign in to Gmail (read-only) and save the token")
-    commands.add_parser("sync", help="import new cold emails, replies and bounces from Gmail")
+    sync_cmd = commands.add_parser(
+        "sync", help="import new cold emails, replies and bounces from Gmail"
+    )
+    sync_cmd.add_argument(
+        "--every",
+        type=minutes_type,
+        metavar="MINUTES",
+        help="keep running and sync again every MINUTES minutes (Ctrl+C to stop)",
+    )
     commands.add_parser("summary", help="print today's replies and follow-ups")
     serve = commands.add_parser("serve", help="run the web app on http://localhost")
     serve.add_argument("--port", type=int, default=8000)

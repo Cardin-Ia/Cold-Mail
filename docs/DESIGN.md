@@ -200,7 +200,11 @@ in Python is instant; with millions I'd store the follow-up date as a column.
   never created in demo mode.
 - **Gmail mode** adds Starlette's `TrustedHostMiddleware`: any request not
   addressed to `localhost`/`127.0.0.1` gets a 400. If the server were accidentally
-  started on `0.0.0.0` or behind a tunnel, real data still wouldn't be served.
+  started on `0.0.0.0` or behind a tunnel, real data still wouldn't be served. It
+  also stops DNS rebinding, where a web page points its own domain at 127.0.0.1 to
+  read servers on your machine. `ALLOWED_HOSTS` can add exact names (for the phone
+  setup in section 11), but never wildcards: `*` would switch the check off, so
+  the setting refuses it.
 
 ### Security headers
 
@@ -407,3 +411,40 @@ deploy reviewable and reproducible.
   product I'd use a paid instance and a managed database.
 - **`.python-version`** pins Python 3.13 for Render and for tools like `uv` and
   `pyenv` on your machine.
+
+## 11. Real data on a phone
+
+The public demo installs on a phone directly. Real data is harder on purpose: it
+lives in a SQLite file on the laptop, and the server only answers `localhost`.
+
+**Chosen: Tailscale Serve.** Tailscale is a private network between your own
+devices (free for personal use, with an iPhone app). `tailscale serve --bg 8000`
+gives the laptop an HTTPS address like `https://my-laptop.tail1234.ts.net` that
+only devices signed in to your account can reach, and forwards it to
+`127.0.0.1:8000`. Nothing about the app changes except one setting: that name
+goes in `ALLOWED_HOSTS`. The server still listens only on 127.0.0.1, the data
+never leaves your devices, and HTTPS comes with it, which iOS expects for a
+home-screen app.
+
+**Rejected alternatives:**
+
+- **Hosting the real app in the cloud.** The demo's whole promise is that no real
+  email is ever on a public server. A hosted copy would also need its own login,
+  a persistent disk for the database, and a way to sign in to Google again every 7
+  days (the Testing-mode limit) from a server with no browser.
+- **Listening on the home Wi-Fi (`0.0.0.0`).** Anyone on the same network (a dorm,
+  a café) could read your inbox, and there's no HTTPS.
+- **A public tunnel (ngrok, Tailscale Funnel).** It puts real data on the
+  internet behind nothing but an unguessable URL.
+
+**Keeping it current: `python -m tracker sync --every 30`.** Sync stays a command,
+not part of the web server, so the server still never imports Gmail code. The
+loop has two rules. Only the first run may open a sign-in page, because a later
+one would wait forever for a click while you're away; after that, an expired token
+prints what to run instead. And one failed run (network down, Gmail error) is
+reported, not fatal. The page shows when sync last ran, so a stopped loop is
+visible from the phone.
+
+**Trade-off:** the phone sees real data only while the laptop is awake and
+running both commands. An always-on machine (an old laptop, a Raspberry Pi)
+would remove that limit with the same setup.
