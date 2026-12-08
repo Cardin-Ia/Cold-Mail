@@ -195,3 +195,38 @@ module's global scope, couldn't find `Conn`, and silently treated `conn` as a
 required query parameter: every endpoint returned 422. The API tests caught it
 immediately, and the fix (module-level dependency reading from `app.state`) is the
 idiomatic FastAPI pattern anyway.
+
+## 8. The front end
+
+**Plain HTML, CSS and JavaScript, no framework or build step.** The page is one
+table, four summary cards, a search box and filter tabs: about 250 lines of
+JavaScript. React would add a Node toolchain, a bundler and a second deploy
+artifact without adding a feature. The same FastAPI process serves the API and
+the page, so there's one thing to run and one thing to deploy. Plain DOM code is
+also easy for a reviewer to read top to bottom.
+
+**Untrusted text never becomes HTML.** Names and subjects come from email headers,
+which anyone can write. Every value goes onto the page through `textContent` (via a
+tiny `el()` helper), so `<img src=x onerror=alert(1)>` in a subject shows up as
+text. The Content-Security-Policy header is the backup.
+
+**Date-only strings are parsed by hand.** `new Date("2026-12-08")` means midnight
+*UTC*, which in California is still Dec 7, so every date would display a day
+early. `parseDay()` builds the date from its parts instead.
+
+**Search is debounced and stale responses are cancelled.** Requests wait for a
+250 ms pause in typing instead of firing on every keystroke. Each new request
+aborts the previous one with an `AbortController`: otherwise a slow answer for
+"acm" could arrive after the answer for "acme" and overwrite it.
+
+**Filters live in the URL** (`?status=replied&q=acme`), so a filtered view survives
+a reload and can be bookmarked. `history.replaceState` updates it without
+adding a history entry for every keystroke.
+
+**The summary cards are also filters.** Clicking "Overdue follow-ups" shows just
+those rows, which turns the summary into a to-do list.
+
+**Accessibility basics.** Real `<button>`s with `aria-pressed` for the toggles, a
+label on the search box, `<th scope="col">`, visible focus outlines, a live region
+announcing the result count, and status shown as text, not color alone.
+Light and dark themes follow the system setting through CSS variables.

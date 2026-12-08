@@ -2,10 +2,92 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cold Email Tracker</title>
+  <meta name="description" content="Track cold internship emails: who replied, what bounced, and when to follow up.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
 </head>
 <body>
-  <h1>Cold Email Tracker</h1>
-  <p>The API is running. Explore it at <a href="/docs">/docs</a>.</p>
+  <header class="page-header">
+    <div class="title-row">
+      <h1>Cold Email Tracker</h1>
+      <span id="demo-badge" class="demo-badge" hidden>Demo · all data is fake</span>
+    </div>
+    <p id="today-line" class="muted">Loading…</p>
+  </header>
+
+  <main>
+    <section aria-labelledby="summary-heading">
+      <h2 id="summary-heading" class="visually-hidden">Today's summary</h2>
+      <div class="cards">
+        <button type="button" class="card card-replied" data-filter-status="replied" aria-pressed="false">
+          <span class="card-label">Replies today</span>
+          <span class="card-count" id="count-replies">–</span>
+          <span class="card-list" id="list-replies"></span>
+        </button>
+        <button type="button" class="card card-due" data-filter-follow-up="due" aria-pressed="false">
+          <span class="card-label">Follow up today</span>
+          <span class="card-count" id="count-due">–</span>
+          <span class="card-list" id="list-due"></span>
+        </button>
+        <button type="button" class="card card-overdue" data-filter-follow-up="overdue" aria-pressed="false">
+          <span class="card-label">Overdue follow-ups</span>
+          <span class="card-count" id="count-overdue">–</span>
+          <span class="card-list" id="list-overdue"></span>
+        </button>
+        <div class="card card-stats">
+          <span class="card-label">Reply rate</span>
+          <span class="card-count" id="reply-rate">–</span>
+          <span class="card-list" id="stats-list"></span>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="emails-heading" class="emails">
+      <h2 id="emails-heading" class="visually-hidden">Emails</h2>
+      <div class="toolbar">
+        <div class="tabs" role="group" aria-label="Filter by status">
+          <button type="button" data-status="" aria-pressed="true">All</button>
+          <button type="button" data-status="no_reply" aria-pressed="false">No reply</button>
+          <button type="button" data-status="replied" aria-pressed="false">Replied</button>
+          <button type="button" data-status="bounced" aria-pressed="false">Bounced</button>
+        </div>
+        <button type="button" id="clear-follow-up" class="chip" hidden>
+          <span id="follow-up-chip-text"></span> <span aria-hidden="true">×</span>
+        </button>
+        <label class="search">
+          <span class="visually-hidden">Search company, name, address or subject</span>
+          <input id="search" type="search" placeholder="Search company, name, address, subject"
+                 autocomplete="off" maxlength="200">
+        </label>
+      </div>
+
+      <p id="result-count" class="muted result-count" aria-live="polite"></p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Company</th>
+              <th scope="col">Contact</th>
+              <th scope="col" class="col-subject">Subject</th>
+              <th scope="col">Sent</th>
+              <th scope="col">Status</th>
+              <th scope="col">Follow up</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p id="empty" class="empty" hidden></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="muted">
+    Read-only view. Gmail is only read by the sync command, on your own machine.
+    <a href="/docs">API docs</a>
+  </footer>
 </body>
 </html>

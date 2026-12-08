@@ -23,7 +23,7 @@ from tracker.status import Outcome
 
 DOMAINS = [
     "bluefin-labs", "quillstone", "northpeak-robotics", "lumen-analytics", "harborline",
-    "tidewater-ai", "copperleaf", "sable-systems", "brightforge", "orchard-health",
+    "tidewater-capital", "copperleaf", "sable-systems", "brightforge", "orchard-health",
     "kestrel-finance", "pinecrest-games", "vantage-bio", "riverstone-data", "cobalt-cloud",
     "maplewave", "ironbark-security", "solstice-energy", "glasswing", "fernhill-media",
 ]  # fmt: skip
