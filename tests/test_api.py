@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, date, datetime
 
 import pytest
@@ -155,7 +156,36 @@ def test_web_app_manifest_and_icons_are_served(client):
     assert '<link rel="apple-touch-icon" href="/apple-touch-icon.png">' in page
 
 
-@pytest.mark.parametrize("path", ["/", "/app.js", "/styles.css", "/manifest.webmanifest"])
+# --- The phone app (/my/): same page, data kept on the phone ---------------------------
+
+
+def test_phone_page_has_every_element_the_shared_script_uses(client):
+    """/my/index.html is a copy of index.html plus the phone bar: keep them in step."""
+    ids = re.compile(r'\bid="([^"]+)"')
+    main_ids = set(ids.findall(client.get("/").text))
+    phone_page = client.get("/my/").text
+    assert main_ids <= set(ids.findall(phone_page))
+    # The phone module must come before app.js, which reads window.phoneApp.
+    assert phone_page.index('src="/phone/main.js"') < phone_page.index('src="/app.js"')
+
+
+def test_phone_app_installs_separately_from_the_demo(client):
+    manifest = client.get("/my/manifest.webmanifest").json()
+    assert (manifest["id"], manifest["start_url"]) == ("/my/", "/my/")
+    assert manifest["scope"] == "/"  # sign-in (/auth/...) stays inside the app
+    assert '<link rel="manifest" href="/my/manifest.webmanifest">' in client.get("/my/").text
+
+
+def test_pages_may_only_call_this_server_and_the_gmail_api(client):
+    csp = client.get("/my/").headers["content-security-policy"]
+    assert "connect-src 'self' https://gmail.googleapis.com;" in csp
+    assert csp.startswith("default-src 'self';")  # scripts only from this server
+    assert "unsafe" not in csp
+
+
+@pytest.mark.parametrize(
+    "path", ["/", "/app.js", "/styles.css", "/manifest.webmanifest", "/my/", "/phone/main.js"]
+)
 def test_page_files_are_revalidated_so_an_installed_app_gets_updates(client, path):
     response = client.get(path)
     assert response.headers["cache-control"] == "no-cache"

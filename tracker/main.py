@@ -22,7 +22,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from tracker import db, demo
+from tracker import db, demo, phone_auth
 from tracker.bodies import split_quoted
 from tracker.config import Mode, Settings
 from tracker.models import ConversationMessage, Email, FollowUp, MessageKind, Status
@@ -35,6 +35,8 @@ LOCAL_HOSTS = ["localhost", "127.0.0.1"]
 # The interactive API docs (/docs) load Swagger UI from a CDN, so they're exempt.
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; img-src 'self' data:; object-src 'none'; "
+    # The phone app (/my/) reads Gmail straight from the browser.
+    "connect-src 'self' https://gmail.googleapis.com; "
     "base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 )
 _DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
@@ -143,8 +145,12 @@ class DemoDatabase:
 # --- The app --------------------------------------------------------------------
 
 
-def create_app(settings: Settings | None = None, clock: Clock = utc_now) -> FastAPI:
-    """Build the app. Tests pass their own settings and a fixed clock."""
+def create_app(
+    settings: Settings | None = None,
+    clock: Clock = utc_now,
+    google: phone_auth.Google | None = None,
+) -> FastAPI:
+    """Build the app. Tests pass their own settings, a fixed clock and a fake Google."""
     settings = settings or Settings()
     tz = settings.tz
 
@@ -175,7 +181,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utc_now) -> Fast
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
-        if request.url.path.startswith("/api/"):
+        if request.url.path.startswith(("/api/", "/auth/")):
             # Email text must not linger in the browser's disk cache, and the data
             # should always be fresh.
             response.headers.setdefault("Cache-Control", "no-store")
@@ -268,6 +274,8 @@ def create_app(settings: Settings | None = None, clock: Clock = utc_now) -> Fast
             bounced=s.bounced,
             reply_rate=s.reply_rate,
         )
+
+    app.include_router(phone_auth.make_router(settings, google))
 
     # Registered last so the /api routes above take precedence.
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

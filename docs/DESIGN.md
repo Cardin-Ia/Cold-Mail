@@ -399,8 +399,9 @@ deploy reviewable and reproducible.
 
 - **`APP_MODE=demo` is set in the Blueprint,** and demo is also the default if
   nothing is set. The server installs only `requirements.txt`, which contains no
-  Google libraries, and has no secrets configured. There is no way for it to
-  reach a mailbox.
+  Google libraries, and the demo pages read only the generated database. The one
+  exception, the phone app's sign-in helper, is off unless its secrets are set in
+  the dashboard, and never stores or reads mail (section 12).
 - **`autoDeployTrigger: checksPass`** deploys a commit only after the GitHub
   Actions tests pass, so a broken commit never replaces a working demo.
 - **`healthCheckPath: /api/health`** lets Render check that a new version is
@@ -448,3 +449,81 @@ visible from the phone.
 **Trade-off:** the phone sees real data only while the laptop is awake and
 running both commands. An always-on machine (an old laptop, a Raspberry Pi)
 would remove that limit with the same setup.
+
+## 12. A phone app with real Gmail
+
+Section 11 needs the laptop to be on. The goal here: real Gmail on the iPhone with
+no laptop, no App Store, and no signing in every time you open it, without giving
+up the rule that no real email is ever on a public server.
+
+**Chosen: the phone does the work, the server only signs it in.**
+
+- **The phone reads Gmail itself.** `/my/` is the same page as the demo
+  (`app.js`), plus a module (`static/phone/`) that holds a JavaScript port of the
+  rules (`status.py`, `companies.py`), the body parsing (`bodies.py`) and the sync
+  (`sync.py`). It calls `gmail.googleapis.com` with `fetch` and keeps everything
+  in IndexedDB on the phone. It answers the page's `/api/...` requests locally,
+  with the same JSON shapes as the server, so `app.js` needed only a few small hooks.
+- **The server keeps you signed in** (`phone_auth.py`, about 250 lines, standard
+  library only). Google's OAuth for code running only in a browser gives no
+  refresh token: you'd sign in again every hour. A refresh token needs a
+  confidential client, which means a client secret, which can't live in
+  JavaScript. So the server holds the secret and does four things:
+  `/auth/start` sends you to Google, `/auth/callback` swaps the code for tokens,
+  `/auth/token` turns the refresh token into a 1-hour access token, and
+  `/auth/logout` revokes it.
+- **The refresh token lives in a cookie, not on the server.** It's `HttpOnly`
+  (JavaScript can't read it, so an XSS bug can't steal it), `Secure`,
+  `SameSite=Strict` and limited to `Path=/auth`. The server has no database and
+  stores nothing: each request brings its own cookie. A server restart, or
+  Render's free tier wiping the disk, changes nothing.
+
+**What the server can and can't see.** It never requests or stores a message.
+But it does handle tokens: it receives the refresh token on each `/auth/token`
+call and returns an access token. Someone who took over the server could misuse
+tokens that pass through it. That's the honest cost of not signing in hourly. It's
+limited by:
+
+- **One allowed account.** After sign-in, the server checks the Gmail profile
+  against `PHONE_ALLOWED_EMAIL` and revokes the token of anyone else. A stranger
+  who finds the URL gets nothing.
+- **Read-only, checked.** It refuses (and revokes) a sign-in whose granted scopes
+  are anything other than exactly `gmail.readonly`.
+- **CSRF.** Sign-in carries a random `state` value, checked against a short-lived
+  cookie, so another site can't log you in to its account. `/auth/token` and
+  `/auth/logout` reject requests whose `Origin` isn't this site, on top of the
+  `SameSite=Strict` cookie.
+- **CSP.** Pages may load scripts only from this server, and connect only to it
+  and to `gmail.googleapis.com`. Email text is inserted with `textContent` and
+  HTML emails become plain text, so a crafted email can't run code in the app
+  that holds your token.
+
+**Signing in again.** Google ends refresh tokens after 7 days for projects in
+*Testing*. The app then shows "Sign in with Google" while keeping your saved
+emails on screen. A cookie can't fix that; publishing the project (unverified,
+for personal use) can, at the price of Google's "unverified app" warning.
+
+**Two copies of the rules.** The cost of this design is that the rules exist in
+Python and in JavaScript. Running Python in the browser (Pyodide) would add
+megabytes to every launch. Instead, `tests/js/` mirrors the Python tests case
+for case (the day 6/7/8 boundaries, daylight saving, auto-replies, bounces outside
+the thread), and CI runs both.
+
+**Rejected alternatives:**
+
+- **Browser-only OAuth, no server.** No refresh token: a Google popup every hour,
+  and iOS Home Screen apps handle popups badly.
+- **Storing refresh tokens in a server database.** The server would then be a
+  vault of mailbox keys, and Render's free disk doesn't persist anyway. The cookie
+  keeps each token on the one device that uses it.
+- **Syncing on the server and sending results to the phone.** Real mail would
+  sit on a public server, which is exactly what this project promises not to do.
+- **A native iOS app.** Without the App Store, a free developer account's builds
+  expire after 7 days and must be reinstalled from a Mac. A web app updates
+  itself on every launch.
+
+**Unknowns, stated plainly.** The phone keeps its data in the browser's storage.
+iOS gives Home Screen apps their own storage, separate from Safari, so you sign
+in from inside the installed app. If iOS ever clears that storage, nothing is
+lost: Gmail is the source of truth, and the next sync reads it again.
+

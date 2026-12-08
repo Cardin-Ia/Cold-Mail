@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from enum import StrEnum
 from pathlib import Path
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, SecretStr, field_validator
@@ -44,6 +45,14 @@ class Settings(BaseSettings):
     # laptop's Tailscale name, to open the app on your phone (see the README).
     allowed_hosts: str = ""
 
+    # The phone app (/my/): Gmail read from the phone itself. Its sign-in helper
+    # (tracker/phone_auth.py) needs a "Web application" OAuth client and the one
+    # address allowed to sign in. Leave empty to switch it off. See the README.
+    public_url: str = ""  # where the app is served, e.g. https://my-app.onrender.com
+    phone_client_id: str = ""
+    phone_client_secret: SecretStr = SecretStr("")
+    phone_allowed_email: str = ""
+
     @field_validator("timezone")
     @classmethod
     def _known_timezone(cls, value: str) -> str:
@@ -64,6 +73,35 @@ class Settings(BaseSettings):
                     "(no https://, port, path or *)"
                 )
         return ",".join(hosts)
+
+    @field_validator("public_url")
+    @classmethod
+    def _https_origin(cls, value: str) -> str:
+        value = value.strip().rstrip("/")
+        parsed = urlsplit(value)
+        local = parsed.hostname in ("localhost", "127.0.0.1")
+        if value and (
+            parsed.scheme not in ("https", "http") or (parsed.scheme == "http" and not local)
+            or parsed.path or parsed.query or not parsed.hostname
+        ):  # fmt: skip
+            raise ValueError(
+                "must be an https:// address with no path, like https://x.onrender.com"
+            )
+        return value
+
+    @field_validator("phone_allowed_email")
+    @classmethod
+    def _lowercase_email(cls, value: str) -> str:
+        return value.strip().lower()
+
+    @property
+    def phone_enabled(self) -> bool:
+        return bool(
+            self.public_url
+            and self.phone_client_id
+            and self.phone_client_secret.get_secret_value()
+            and "@" in self.phone_allowed_email
+        )
 
     @property
     def extra_hosts(self) -> list[str]:

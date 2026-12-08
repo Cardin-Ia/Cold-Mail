@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Cold Emails</title>
+  <meta name="description" content="Your cold emails, read from Gmail by this phone and kept only on it.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <!-- A separate home-screen app from the demo: its own name and start page. -->
+  <link rel="manifest" href="/my/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="My Emails">
+  <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101216" media="(prefers-color-scheme: dark)">
+  <link rel="stylesheet" href="/styles.css">
+  <!-- Runs before app.js (both wait for the page, then run in order): sets window.phoneApp. -->
+  <script type="module" src="/phone/main.js"></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="page-header">
+    <div class="title-row">
+      <h1>My Cold Emails</h1>
+      <span id="demo-badge" class="demo-badge" hidden>Demo · all data is fake</span>
+    </div>
+    <div class="phone-bar">
+      <p id="phone-status" class="phone-status" aria-live="polite">Checking Gmail…</p>
+      <div class="phone-actions">
+        <!-- A link, not fetch(): sign-in is a full-page visit to Google and back. -->
+        <a id="sign-in" class="button-link" href="/auth/start" hidden>Sign in with Google</a>
+        <details id="settings" class="settings">
+          <summary>Settings</summary>
+          <form id="settings-form">
+            <label>Gmail search for your cold emails
+              <input id="setting-query" type="text" maxlength="300" autocomplete="off"
+                     autocapitalize="off" spellcheck="false">
+            </label>
+            <label>Follow up after (days)
+              <input id="setting-days" type="number" min="1" max="60" inputmode="numeric">
+            </label>
+            <button type="submit">Save</button>
+            <div class="settings-danger">
+              <button type="button" id="sign-out" class="text-button" hidden>Sign out of Gmail</button>
+              <button type="button" id="delete-data" class="text-button danger">Delete data on this phone</button>
+            </div>
+          </form>
+        </details>
+      </div>
+    </div>
+    <p id="today-line" class="muted">Loading…</p>
+    <p class="muted sync-line">
+      <span id="sync-status"></span>
+      <!-- A home-screen app has no reload button or pull-to-refresh. -->
+      <button type="button" id="refresh" class="text-button">Refresh</button>
+    </p>
+  </header>
+
+  <main>
+    <section aria-labelledby="summary-heading">
+      <h2 id="summary-heading" class="visually-hidden">Today's summary</h2>
+      <div class="cards">
+        <button type="button" class="card card-replied" data-filter-status="replied" aria-pressed="false">
+          <span class="card-label">Replies today</span>
+          <span class="card-count" id="count-replies">–</span>
+          <span class="card-list" id="list-replies"></span>
+        </button>
+        <button type="button" class="card card-due" data-filter-follow-up="due" aria-pressed="false">
+          <span class="card-label">Follow up today</span>
+          <span class="card-count" id="count-due">–</span>
+          <span class="card-list" id="list-due"></span>
+        </button>
+        <button type="button" class="card card-overdue" data-filter-follow-up="overdue" aria-pressed="false">
+          <span class="card-label">Overdue follow-ups</span>
+          <span class="card-count" id="count-overdue">–</span>
+          <span class="card-list" id="list-overdue"></span>
+        </button>
+        <div class="card card-stats">
+          <span class="card-label">Reply rate</span>
+          <span class="card-count" id="reply-rate">–</span>
+          <span class="card-list" id="stats-list"></span>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="emails-heading" class="emails">
+      <h2 id="emails-heading" class="visually-hidden">Emails</h2>
+      <div class="toolbar">
+        <div class="tabs" role="group" aria-label="Filter by status">
+          <button type="button" data-status="" aria-pressed="true">All</button>
+          <button type="button" data-status="no_reply" aria-pressed="false">No reply</button>
+          <button type="button" data-status="replied" aria-pressed="false">Replied</button>
+          <button type="button" data-status="bounced" aria-pressed="false">Bounced</button>
+        </div>
+        <button type="button" id="clear-follow-up" class="chip" hidden>
+          <span id="follow-up-chip-text"></span> <span aria-hidden="true">×</span>
+        </button>
+        <label class="search">
+          <span class="visually-hidden">Search company, name, address or subject</span>
+          <input id="search" type="search" placeholder="Search company, name, address, subject"
+                 autocomplete="off" maxlength="200">
+        </label>
+      </div>
+
+      <p id="result-count" class="muted result-count" aria-live="polite"></p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Company</th>
+              <th scope="col">Contact</th>
+              <th scope="col" class="col-subject">Subject</th>
+              <th scope="col">Sent</th>
+              <th scope="col">Status</th>
+              <th scope="col">Follow up</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p id="empty" class="empty" hidden></p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="detail" class="detail" aria-labelledby="detail-subject">
+    <header class="detail-head">
+      <div class="detail-title">
+        <p id="detail-company" class="detail-company"></p>
+        <h2 id="detail-subject"></h2>
+        <p id="detail-meta" class="detail-meta"></p>
+      </div>
+      <button type="button" id="detail-close" class="close-button" aria-label="Close">×</button>
+    </header>
+    <!-- Focused on open, so arrow keys and space scroll the conversation. -->
+    <div id="detail-messages" class="thread" tabindex="-1" autofocus></div>
+  </dialog>
+
+  <footer class="muted">
+    Read-only. This phone reads Gmail directly and keeps your emails only on this phone;
+    the server just signs you in.
+  </footer>
+</body>
+</html>

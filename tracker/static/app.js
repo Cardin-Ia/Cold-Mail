@@ -36,8 +36,12 @@ let today = null; // "YYYY-MM-DD" in the server's timezone, from /api/summary
 let inFlight = null; // AbortController for the latest /api/emails request
 let detailRequest = null; // AbortController for the latest /api/emails/{id} request
 let loadedAt = 0; // when the data on screen was fetched (ms)
-let mode = null; // "demo" or "gmail", from /api/summary
-let lastSyncedAt = null; // when `python -m tracker sync` last ran, from /api/summary
+let mode = null; // "demo", "gmail" or "phone", from /api/summary
+let lastSyncedAt = null; // when Gmail was last read, from /api/summary
+
+// The phone app (/my/, see phone/main.js) keeps the data on the phone: it answers the
+// same /api/... requests locally, and reads Gmail itself when the page refreshes.
+const phoneApp = window.phoneApp || null;
 
 const $ = (id) => document.getElementById(id);
 
@@ -115,6 +119,10 @@ function writeUrl() {
 }
 
 async function getJSON(url, signal) {
+  if (phoneApp) {
+    await phoneApp.ready;
+    return phoneApp.api.get(url);
+  }
   const response = await fetch(url, { signal, headers: { Accept: "application/json" } });
   if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
   return response.json();
@@ -167,20 +175,25 @@ async function loadSummary() {
   );
 }
 
-/** In real-data mode, say how fresh the data is: the page can't sync by itself. */
+/** With real data, say how fresh it is. */
 function renderSyncStatus() {
   let text = "";
-  if (mode === "gmail") {
+  if (mode === "gmail" || mode === "phone") {
     text = lastSyncedAt ? `Gmail synced ${ago(lastSyncedAt)} ·` : "Not synced with Gmail yet ·";
   }
   $("sync-status").textContent = text;
 }
 
-async function refresh() {
+/** Reload what's on screen. `force`: the phone app reads Gmail even if it just did. */
+async function refresh({ force = false } = {}) {
   const button = $("refresh");
   button.disabled = true;
   button.textContent = "Refreshing…";
   try {
+    if (phoneApp) {
+      await loadSummary().catch(() => {}); // show what's saved right away…
+      await phoneApp.sync({ force }); // …then check Gmail
+    }
     await loadSummary(); // sets `today`, which the table's follow-up column needs
     await loadEmails();
     loadedAt = Date.now();
@@ -276,7 +289,9 @@ async function loadEmails() {
     const filtered = state.status || state.followUp || state.q.trim();
     empty.textContent = filtered
       ? "No emails match these filters."
-      : "No emails yet. Run `python -m tracker sync` to import them from Gmail.";
+      : phoneApp
+        ? "No emails yet. Once you sign in, the cold emails you sent recently show up here."
+        : "No emails yet. Run `python -m tracker sync` to import them from Gmail.";
   }
 }
 
@@ -406,7 +421,8 @@ function update(changes) {
 
 function showError(error) {
   console.error(error);
-  $("result-count").textContent = `Couldn't load data (${error.message}). Is the server running?`;
+  const hint = phoneApp ? "" : " Is the server running?";
+  $("result-count").textContent = `Couldn't load data (${error.message}).${hint}`;
 }
 
 function wireUp() {
@@ -423,7 +439,8 @@ function wireUp() {
     card.addEventListener("click", () => update({ status: card.dataset.filterStatus, followUp: "" }));
   }
   $("clear-follow-up").addEventListener("click", () => update({ followUp: "" }));
-  $("refresh").addEventListener("click", () => refresh().catch(showError));
+  $("refresh").addEventListener("click", () => refresh({ force: true }).catch(showError));
+  window.refreshPage = (options) => refresh(options).catch(showError);
 
   // Fresh data whenever the app comes back to the screen (switching apps, unlocking
   // the phone), and every few minutes while it's visible.

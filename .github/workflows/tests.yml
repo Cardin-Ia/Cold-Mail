@@ -30,3 +30,13 @@ jobs:
         run: ruff format --check .
       - name: Test
         run: pytest
+
+  # The phone app's JavaScript (tracker/static/phone/), with Node's built-in test
+  # runner: nothing to install. Node comes preinstalled on GitHub's Ubuntu runners.
+  test-js:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: node --version
+      - name: Test
+        run: node --test tests/js/*.test.mjs
