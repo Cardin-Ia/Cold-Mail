@@ -17,6 +17,10 @@ const KIND_LABELS = {
 const FOLLOW_UP_LABELS = { due: "Follow-ups due today", overdue: "Overdue follow-ups" };
 const SEARCH_DELAY_MS = 250;
 const CARD_LIST_LIMIT = 3;
+// Installed on a phone, the app can stay open in the background for days. Reload
+// the data when it comes back to the screen, and every few minutes while it's open.
+const STALE_AFTER_MS = 60_000;
+const REFRESH_EVERY_MS = 5 * 60_000;
 
 // Filters live in the URL (?status=replied&q=acme), so a filtered view can be
 // bookmarked and survives a reload.
@@ -31,6 +35,9 @@ const state = {
 let today = null; // "YYYY-MM-DD" in the server's timezone, from /api/summary
 let inFlight = null; // AbortController for the latest /api/emails request
 let detailRequest = null; // AbortController for the latest /api/emails/{id} request
+let loadedAt = 0; // when the data on screen was fetched (ms)
+let mode = null; // "demo" or "gmail", from /api/summary
+let lastSyncedAt = null; // when `python -m tracker sync` last ran, from /api/summary
 
 const $ = (id) => document.getElementById(id);
 
@@ -86,6 +93,17 @@ function displayName(header) {
   return match[1].trim() || match[2].trim();
 }
 
+const relativeTime = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+
+function ago(isoTime) {
+  const minutes = Math.round((Date.now() - new Date(isoTime)) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return relativeTime.format(-minutes, "minute");
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return relativeTime.format(-hours, "hour");
+  return relativeTime.format(-Math.round(hours / 24), "day");
+}
+
 function writeUrl() {
   const query = new URLSearchParams();
   if (state.status) query.set("status", state.status);
@@ -120,6 +138,9 @@ async function loadSummary() {
   const s = await getJSON("/api/summary");
   today = s.today;
   messageTime = timeFormat(s.timezone);
+  mode = s.mode;
+  lastSyncedAt = s.last_synced_at;
+  renderSyncStatus();
 
   $("today-line").textContent =
     `${longDate.format(parseDay(s.today))} · ${s.timezone.replaceAll("_", " ")} · ` +
@@ -144,6 +165,29 @@ async function loadSummary() {
     el("span", `${s.replied} replies from ${delivered} delivered`, "card-item"),
     el("span", `${s.bounced} bounced · ${s.sent_today} sent today`, "card-item"),
   );
+}
+
+/** In real-data mode, say how fresh the data is: the page can't sync by itself. */
+function renderSyncStatus() {
+  let text = "";
+  if (mode === "gmail") {
+    text = lastSyncedAt ? `Gmail synced ${ago(lastSyncedAt)} ·` : "Not synced with Gmail yet ·";
+  }
+  $("sync-status").textContent = text;
+}
+
+async function refresh() {
+  const button = $("refresh");
+  button.disabled = true;
+  button.textContent = "Refreshing…";
+  try {
+    await loadSummary(); // sets `today`, which the table's follow-up column needs
+    await loadEmails();
+    loadedAt = Date.now();
+  } finally {
+    button.disabled = false;
+    button.textContent = "Refresh";
+  }
 }
 
 // --- Table ----------------------------------------------------------------------
@@ -379,6 +423,19 @@ function wireUp() {
     card.addEventListener("click", () => update({ status: card.dataset.filterStatus, followUp: "" }));
   }
   $("clear-follow-up").addEventListener("click", () => update({ followUp: "" }));
+  $("refresh").addEventListener("click", () => refresh().catch(showError));
+
+  // Fresh data whenever the app comes back to the screen (switching apps, unlocking
+  // the phone), and every few minutes while it's visible.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && Date.now() - loadedAt > STALE_AFTER_MS) {
+      refresh().catch(showError);
+    }
+  });
+  setInterval(() => {
+    if (document.visibilityState === "visible") refresh().catch(showError);
+  }, REFRESH_EVERY_MS);
+  setInterval(renderSyncStatus, STALE_AFTER_MS); // keep "synced 5 minutes ago" current
 
   // Debounce: wait until typing pauses instead of sending a request per keystroke.
   let timer;
@@ -393,8 +450,7 @@ async function main() {
   wireUpDetail();
   renderFilters();
   try {
-    await loadSummary(); // sets `today`, which the table's follow-up column needs
-    await loadEmails();
+    await refresh();
     if (state.email) openEmail(state.email); // a link to one email, e.g. ?email=12
   } catch (error) {
     showError(error);

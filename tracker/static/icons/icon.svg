@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Full-bleed square: iOS and Android cut their own rounded shape out of it.
+       Everything drawn stays inside the central circle (radius 205) that
+       Android's "maskable" icons keep visible. -->
+  <rect width="512" height="512" fill="#2f5bea"/>
+  <rect x="124" y="150" width="252" height="190" rx="26" fill="#fff"/>
+  <path d="M146 176l104 78 104-78" fill="none" stroke="#2f5bea" stroke-width="20"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="362" cy="336" r="62" fill="#18a35e" stroke="#2f5bea" stroke-width="16"/>
+  <path d="M334 337l19 19 36-38" fill="none" stroke="#fff" stroke-width="16"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

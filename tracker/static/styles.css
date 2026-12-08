@@ -71,6 +71,19 @@ a { color: var(--accent); }
 
 .page-header { margin-bottom: 24px; }
 .page-header p { margin: 4px 0 0; }
+.sync-line { font-size: 13px; }
+
+.text-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.text-button:disabled { color: var(--muted); cursor: default; }
 .title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
 .demo-badge {
@@ -360,6 +373,9 @@ body:has(.detail[open]) { overflow: hidden; } /* the page behind doesn't scroll 
 @media (max-width: 760px) {
   body { padding: 20px 14px 32px; }
   .col-subject { display: none; }
+
+  /* iOS zooms into any text field under 16px when it gets focus. */
+  .search input { font-size: 16px; }
 
   /* On a phone the detail view takes the whole screen. */
   .detail {

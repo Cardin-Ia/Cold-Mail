@@ -97,6 +97,7 @@ def test_search_input_cannot_change_the_query(conn):
 
 
 def test_sync_state_upserts(conn):
+    assert db.last_sync(conn) is None
     assert db.get_state(conn, "last_sync_at") is None
     db.set_state(conn, "last_sync_at", "1")
     db.set_state(conn, "last_sync_at", "2")
@@ -162,3 +163,8 @@ def test_get_email(conn):
     assert db.get_email(conn, email_id).contact_email == "jane@acme.example"
     assert db.get_email(conn, email_id + 1) is None
     assert db.email_id_for(conn, "nope") is None
+
+
+def test_last_sync_round_trip(conn):
+    db.set_last_sync(conn, SENT)
+    assert db.last_sync(conn) == SENT

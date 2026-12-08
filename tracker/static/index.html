@@ -6,6 +6,12 @@
   <title>Cold Email Tracker</title>
   <meta name="description" content="Track cold internship emails: who replied, what bounced, and when to follow up.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <!-- Installable: "Add to Home Screen" on iPhone, "Install app" on Android and desktop. -->
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="Cold Emails">
+  <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101216" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
 </head>
@@ -16,6 +22,11 @@
       <span id="demo-badge" class="demo-badge" hidden>Demo · all data is fake</span>
     </div>
     <p id="today-line" class="muted">Loading…</p>
+    <p class="muted sync-line">
+      <span id="sync-status"></span>
+      <!-- A home-screen app has no reload button or pull-to-refresh. -->
+      <button type="button" id="refresh" class="text-button">Refresh</button>
+    </p>
   </header>
 
   <main>

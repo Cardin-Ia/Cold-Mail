@@ -39,7 +39,6 @@ HEADERS = (
     "Auto-Submitted", "X-Autoreply", "X-Autorespond", "Precedence", "X-Failed-Recipients",
 )  # fmt: skip
 
-LAST_SYNC_KEY = "last_sync_at"
 # Look a little further back than the last run, in case mail was indexed late.
 # Re-reading a message is harmless: sync is idempotent.
 OVERLAP = timedelta(hours=1)
@@ -196,7 +195,7 @@ def sync(
     # 4. Bounces that landed outside the original thread.
     _match_bounces_by_address(api, conn, since, tracked, report)
 
-    db.set_state(conn, LAST_SYNC_KEY, str(int(now.timestamp())))
+    db.set_last_sync(conn, now)
     return report
 
 
@@ -206,11 +205,8 @@ def _since(conn: sqlite3.Connection, now: datetime, lookback_days: int) -> int:
     Gmail reads a date like after:2026/12/08 as midnight Pacific time, whatever
     your timezone. Epoch seconds mean exactly one moment.
     """
-    last = db.get_state(conn, LAST_SYNC_KEY)
-    if last:
-        start = datetime.fromtimestamp(int(last), UTC) - OVERLAP
-    else:
-        start = now - timedelta(days=lookback_days)
+    last = db.last_sync(conn)
+    start = last - OVERLAP if last else now - timedelta(days=lookback_days)
     return int(start.timestamp())
 
 

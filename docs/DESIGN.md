@@ -257,6 +257,22 @@ text is plain text in a `white-space: pre-wrap` block, inserted with
 **The summary cards are also filters.** Clicking "Overdue follow-ups" shows just
 those rows, which turns the summary into a to-do list.
 
+**Installable on a phone, without an App Store.** A web app manifest, a
+home-screen icon and theme colors let it be added to an iPhone's home screen
+(Safari → Share → Add to Home Screen) and open full screen like an app. There is
+deliberately **no service worker**. Its offline cache is the usual reason an
+installed web app keeps showing old code. Instead the page, script and styles are
+served with `Cache-Control: no-cache`, which means "check with the server first"
+(a tiny 304 when nothing changed), so each launch runs the latest deploy. Data is
+`no-store`. The trade-off is no offline mode, which an app about today's replies
+doesn't need.
+
+**The data refreshes itself.** An installed app can sit in the background for
+days, and it has no reload button or pull-to-refresh. The page reloads its data
+when it comes back to the screen (if it's over a minute old), every 5 minutes
+while visible, and from a Refresh link. In real-data mode the header also says
+when `sync` last ran, because the page can't fetch from Gmail itself.
+
 **Accessibility basics.** Real `<button>`s with `aria-pressed` for the toggles, a
 label on the search box, `<th scope="col">`, visible focus outlines, a live region
 announcing the result count, and status shown as text, not color alone.

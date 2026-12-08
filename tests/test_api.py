@@ -138,6 +138,36 @@ def test_serves_the_front_end_with_security_headers(client):
     assert response.headers["x-content-type-options"] == "nosniff"
 
 
+# --- Installing it as an app --------------------------------------------------------
+
+
+def test_web_app_manifest_and_icons_are_served(client):
+    response = client.get("/manifest.webmanifest")
+    assert response.headers["content-type"] == "application/manifest+json"
+    manifest = response.json()
+    assert manifest["display"] == "standalone"
+    assert manifest["start_url"] == "/"
+    for icon in manifest["icons"]:
+        assert client.get(icon["src"]).headers["content-type"] == "image/png"
+    assert client.get("/apple-touch-icon.png").status_code == 200
+    page = client.get("/").text
+    assert '<link rel="manifest" href="/manifest.webmanifest">' in page
+    assert '<link rel="apple-touch-icon" href="/apple-touch-icon.png">' in page
+
+
+@pytest.mark.parametrize("path", ["/", "/app.js", "/styles.css", "/manifest.webmanifest"])
+def test_page_files_are_revalidated_so_an_installed_app_gets_updates(client, path):
+    response = client.get(path)
+    assert response.headers["cache-control"] == "no-cache"
+    # Unchanged files cost a 304 with no body.
+    again = client.get(path, headers={"If-None-Match": response.headers["etag"]})
+    assert again.status_code == 304
+
+
+def test_demo_has_no_last_sync_time(client):
+    assert client.get("/api/summary").json()["last_synced_at"] is None
+
+
 def test_demo_mode_never_touches_the_real_database(client, tmp_path):
     client.get("/api/emails")
     client.get("/api/summary")
@@ -161,8 +191,14 @@ def gmail_app(tmp_path):
             subject="Internship inquiry",
             sent_at=datetime(2026, 12, 1, 17, 0, tzinfo=UTC),
         )
+        db.set_last_sync(conn, datetime(2026, 12, 8, 17, 30, tzinfo=UTC))
     settings = Settings(_env_file=None, app_mode=Mode.GMAIL, database_path=path)
     return create_app(settings, clock=fixed_clock)
+
+
+def test_gmail_mode_summary_says_when_sync_last_ran(gmail_app):
+    with TestClient(gmail_app, base_url="http://localhost:8000") as local:
+        assert local.get("/api/summary").json()["last_synced_at"] == "2026-12-08T17:30:00Z"
 
 
 def test_gmail_mode_detail_before_the_conversation_was_synced(gmail_app):

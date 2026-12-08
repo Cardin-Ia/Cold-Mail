@@ -258,6 +258,19 @@ def threads_without_conversation(conn: sqlite3.Connection) -> set[str]:
 # --- Sync bookkeeping ---------------------------------------------------------
 
 
+LAST_SYNC_KEY = "last_sync_at"
+
+
+def last_sync(conn: sqlite3.Connection) -> datetime | None:
+    """When `python -m tracker sync` last finished, or None if it never ran."""
+    value = get_state(conn, LAST_SYNC_KEY)
+    return datetime.fromtimestamp(int(value), UTC) if value else None
+
+
+def set_last_sync(conn: sqlite3.Connection, moment: datetime) -> None:
+    set_state(conn, LAST_SYNC_KEY, str(int(moment.timestamp())))
+
+
 def get_state(conn: sqlite3.Connection, key: str) -> str | None:
     row = conn.execute("SELECT value FROM sync_state WHERE key = ?", (key,)).fetchone()
     return row[0] if row else None

@@ -96,6 +96,7 @@ class SummaryOut(BaseModel):
     mode: Mode
     timezone: str
     follow_up_days: int
+    last_synced_at: datetime | None  # when sync last ran; None in demo mode or before the first
     sent_today: int
     replies_today: list[EmailOut]
     due_today: list[EmailOut]
@@ -175,6 +176,11 @@ def create_app(settings: Settings | None = None, clock: Clock = utc_now) -> Fast
             # Email text must not linger in the browser's disk cache, and the data
             # should always be fresh.
             response.headers.setdefault("Cache-Control", "no-store")
+        else:
+            # The page, script and styles: the browser may keep a copy but must ask
+            # first (a cheap 304 when unchanged), so an installed app picks up a
+            # new version on its next launch.
+            response.headers.setdefault("Cache-Control", "no-cache")
         if not request.url.path.startswith(_DOCS_PATHS):
             response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
         return response
@@ -249,6 +255,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utc_now) -> Fast
             mode=settings.app_mode,
             timezone=settings.timezone,
             follow_up_days=settings.follow_up_days,
+            last_synced_at=db.last_sync(conn),
             sent_today=s.sent_today,
             replies_today=[to_out(e, on) for e in s.replies_today],
             due_today=[to_out(e, on) for e in s.due_today],
