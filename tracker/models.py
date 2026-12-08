@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from types import MappingProxyType
 
 
 class Status(StrEnum):
@@ -42,9 +41,6 @@ class Email:
     status_changed_at: datetime | None  # when the reply or bounce arrived
 
 
-_NO_HEADERS: Mapping[str, str] = MappingProxyType({})
-
-
 @dataclass(frozen=True)
 class Message:
     """One message in a Gmail thread, reduced to what the status rules need.
@@ -55,7 +51,7 @@ class Message:
     sent_at: datetime  # timezone-aware
     from_me: bool  # Gmail put its SENT label on this message
     sender: str = ""  # From address, lowercase
-    headers: Mapping[str, str] = field(default=_NO_HEADERS)
+    headers: Mapping[str, str] = field(default_factory=dict)
 
     def header(self, name: str) -> str:
         return self.headers.get(name.lower(), "")
