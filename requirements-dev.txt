@@ -1,0 +1,5 @@
+# Everything above + test and lint tools.
+-r requirements-gmail.txt
+pytest==9.2.0
+httpx==0.29.0  # used by FastAPI's TestClient
+ruff==0.17.6

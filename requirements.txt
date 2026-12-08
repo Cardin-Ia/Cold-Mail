@@ -1,0 +1,6 @@
+# Web app only. This is all the public demo installs: no Google libraries.
+fastapi==0.165.2
+uvicorn[standard]==0.56.0
+pydantic-settings==2.16.4
+python-dotenv==1.2.4
+tzdata==2026.6  # timezone database for zoneinfo on Windows
