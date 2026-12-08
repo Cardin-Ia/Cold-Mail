@@ -1,6 +1,6 @@
 # Cold Email Tracker
 
-[![tests](https://github.com/Cardin-Ia/cold-email-tracker/actions/workflows/tests.yml/badge.svg)](https://github.com/Cardin-Ia/cold-email-tracker/actions/workflows/tests.yml)
+[![tests](https://github.com/Cardin-Ia/Cold-Mail/actions/workflows/tests.yml/badge.svg)](https://github.com/Cardin-Ia/Cold-Mail/actions/workflows/tests.yml)
 
 I send about ten cold internship emails a day from Gmail. This app shows them all
 in one place: who I emailed, whether they replied or the email bounced, and who
@@ -9,7 +9,9 @@ I should follow up with today.
 It reads Gmail with **read-only** access, runs entirely on my own machine, and
 has a public demo that only ever shows generated fake data.
 
-**Live demo:** _added after the first deploy (see [Deploying the demo](#deploying-the-demo))_
+**Live demo:** <https://cold-email-tracker-demo.onrender.com> (fake data; the free server
+takes about a minute to wake up if nobody has visited for a while). It also
+[installs on an iPhone](#use-it-on-your-iphone) like an app.
 
 ![Dashboard with today's replies, follow-ups due, overdue follow-ups and the email table](docs/screenshots/dashboard.png)
 
@@ -27,12 +29,23 @@ has a public demo that only ever shows generated fake data.
 - **Smart status detection:** out-of-office auto-replies don't count as replies,
   your own follow-ups don't either, and bounces are caught even when Gmail files
   them outside the original thread.
+- **Installs on your phone** from Safari, with no App Store. It always runs the
+  newest version, and the data refreshes whenever you open it.
 - **Command line:** `python -m tracker sync` pulls new data from Gmail and prints
-  the daily summary in the terminal.
+  the daily summary in the terminal. `sync --every 30` keeps it current.
 
 | Overdue follow-ups, one click from the summary | Search, in dark mode |
 |---|---|
 | ![Table filtered to overdue follow-ups](docs/screenshots/overdue-filter.png) | ![Search results in dark mode](docs/screenshots/search-dark.png) |
+
+Clicking an email opens the conversation, on a laptop or full screen on a phone:
+
+<p>
+  <img src="docs/screenshots/conversation.png" width="68%"
+       alt="The email sent to Fernhill Media, Elena's reply with the quoted text folded, and the answer to it">
+  <img src="docs/screenshots/conversation-phone.png" width="27%"
+       alt="The same conversation on an iPhone, full screen">
+</p>
 
 ## How it works
 
@@ -59,8 +72,8 @@ flowchart LR
 Requires Python 3.11 or newer.
 
 ```bash
-git clone https://github.com/Cardin-Ia/cold-email-tracker.git
-cd cold-email-tracker
+git clone https://github.com/Cardin-Ia/Cold-Mail.git
+cd Cold-Mail
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
@@ -113,13 +126,70 @@ python -m tracker serve     # http://localhost:8000
 ```
 
 Run `python -m tracker sync` whenever you want fresh data. Each run only looks at
-mail since the previous one.
+mail since the previous one. To keep it current while your laptop is on, use
+`python -m tracker sync --every 30` (every 30 minutes, until Ctrl+C).
 
 > **Why you may have to sign in again every week:** Google limits apps in
 > "Testing" status to 7-day authorizations. Publishing an app that uses a Gmail
 > read scope means going through Google's verification for restricted scopes,
 > which isn't worth it for a personal tool. When the token expires, `sync` opens
-> the browser so you can sign in again.
+> the browser so you can sign in again (`sync --every` prints a reminder instead).
+
+## Use it on your iPhone
+
+It's an installable web app, so there's no App Store and nothing to rebuild. Each
+launch loads the newest version, and the data refreshes whenever you open it.
+
+### The demo, in 30 seconds
+
+1. On your iPhone, open <https://cold-email-tracker-demo.onrender.com> in Safari.
+2. Tap **Share** (the square with the arrow), then **Add to Home Screen**.
+3. Leave **Open as Web App** on and tap **Add**.
+
+It opens full screen from its own icon. Every push to `main` that passes the
+tests is deployed automatically, and the app picks it up the next time it opens.
+
+### Your real data, privately, with Tailscale
+
+Real data stays on your laptop, and the server only answers `localhost`.
+[Tailscale](https://tailscale.com) (free for personal use) is a private network
+between your own devices, so the phone can reach the laptop without anything
+being exposed to the internet.
+
+1. Install Tailscale on your laptop, and from the App Store on your iPhone. Sign
+   in to both with the same account.
+2. On the laptop, share the app with your own devices:
+
+   ```bash
+   tailscale serve --bg 8000
+   ```
+
+   The first time, it asks you to turn on HTTPS certificates for your network.
+   It prints your laptop's private address, like `https://my-laptop.tail1234.ts.net`.
+3. Add that name, without `https://`, to `.env`:
+
+   ```ini
+   ALLOWED_HOSTS=my-laptop.tail1234.ts.net
+   ```
+
+4. Start the app and keep it synced, in two terminals:
+
+   ```bash
+   python -m tracker serve
+   ```
+
+   ```bash
+   python -m tracker sync --every 30
+   ```
+
+5. On the iPhone, open `https://my-laptop.tail1234.ts.net` in Safari and add it to
+   the Home Screen as above.
+
+Only devices signed in to your Tailscale account can open it, and the server
+still listens only on 127.0.0.1. It works while the laptop is awake and both
+commands are running; the header shows when Gmail was last synced. To stop
+sharing, run `tailscale serve reset`. Why not just put the real app online? See
+[design notes, section 11](docs/DESIGN.md#11-real-data-on-a-phone).
 
 ## How statuses are decided
 
@@ -138,7 +208,7 @@ day 8. Replied and bounced emails need no follow-up.
 
 ```bash
 pip install -r requirements-dev.txt
-pytest              # 165 tests, about a second
+pytest              # 183 tests, about two seconds
 ruff check . && ruff format --check .
 ```
 
@@ -174,6 +244,9 @@ The full reasoning, with the trade-offs, is in [docs/DESIGN.md](docs/DESIGN.md).
 - **FastAPI + SQLite + plain SQL:** typed validation and `/docs` for free, a
   one-file database, and about ten queries that are all visible in `db.py`.
   An ORM would be more abstraction than this needs.
+- **An installable web app, not a native one:** a manifest and an icon make it a
+  home-screen app on an iPhone, with no App Store review and one codebase. There's
+  no service worker, so every launch runs the newest version.
 - **Plain HTML and JavaScript, no framework:** one page doesn't justify a build
   step. All text is inserted with `textContent`, so names and subjects can't
   inject scripts.
@@ -181,7 +254,7 @@ The full reasoning, with the trade-offs, is in [docs/DESIGN.md](docs/DESIGN.md).
   day", and calendar-day arithmetic so daylight saving can't shift a follow-up.
 - **Secure defaults:** demo mode unless configured otherwise, secrets only in
   `.env`, a token file readable only by you, and real data served only to
-  `localhost`.
+  `localhost` (or a private Tailscale name you list).
 
 ## Project structure
 
@@ -196,7 +269,7 @@ tracker/
   demo.py        fake sample data generated relative to today
   companies.py   jane@jobs.acme.com → "Acme"
   config.py      typed settings from .env
-  static/        index.html, app.js, styles.css
+  static/        index.html, app.js, styles.css, the web app manifest and icons
 tests/           one test file per module, plus a fake Gmail
 docs/            DESIGN.md and screenshots
 ```
@@ -206,6 +279,10 @@ docs/            DESIGN.md and screenshots
 - Company names are guessed from the email domain (`jpmchase.com` becomes "Jpmchase").
   Manual edits would need a write API, which the read-only demo deliberately lacks.
 - One row per email, using the first `To` recipient.
+- Sending a follow-up doesn't reset the follow-up date yet, so the email stays
+  overdue until they answer. The conversation view does show your follow-ups.
+- HTML emails are shown as plain text, without images or formatting. That's
+  deliberate: it's simpler and safer than rendering someone else's HTML.
 - Next steps I'd consider: a local-only "Sync now" button, a weekly reply-rate chart,
   and notes per contact.
 
