@@ -1,0 +1,16 @@
+# Render Blueprint for the public demo: https://render.com/docs/blueprint-spec
+#
+# The demo always runs with APP_MODE=demo: generated fake data, no Gmail code
+# installed (requirements.txt has no Google libraries), no secrets configured.
+services:
+  - type: web
+    name: cold-email-tracker-demo
+    runtime: python  # version comes from .python-version
+    plan: free  # sleeps after 15 idle minutes; the first visit after that takes ~1 minute
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn tracker.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass  # deploy a commit only after the GitHub Actions tests pass
+    envVars:
+      - key: APP_MODE
+        value: demo

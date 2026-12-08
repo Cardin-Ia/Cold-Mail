@@ -320,3 +320,24 @@ understands the handful of search operators sync uses, so parsing, querying and
 the rules are all exercised together, with no network or credentials. The real
 client was checked by building its requests offline and comparing the URLs with
 the API reference.
+
+## 10. The public demo
+
+The demo runs on Render's free tier from `render.yaml`, a "Blueprint" that
+describes the service in the repo instead of in a dashboard. That keeps the
+deploy reviewable and reproducible.
+
+- **`APP_MODE=demo` is set in the Blueprint,** and demo is also the default if
+  nothing is set. The server installs only `requirements.txt`, which contains no
+  Google libraries, and has no secrets configured. There is no way for it to
+  reach a mailbox.
+- **`autoDeployTrigger: checksPass`** deploys a commit only after the GitHub
+  Actions tests pass, so a broken commit never replaces a working demo.
+- **`healthCheckPath: /api/health`** lets Render check that a new version is
+  actually serving before switching traffic to it.
+- **Free tier trade-offs:** the service sleeps after 15 minutes without visitors
+  and takes about a minute to wake up, and its disk is wiped on restart. That's
+  fine here: the demo database is generated at startup anyway. For a real
+  product I'd use a paid instance and a managed database.
+- **`.python-version`** pins Python 3.13 for Render and for tools like `uv` and
+  `pyenv` on your machine.
