@@ -5,12 +5,14 @@ import pytest
 
 from tracker.models import Email, FollowUp, Message, Status
 from tracker.status import (
+    Outcome,
     classify_thread,
     daily_summary,
     follow_up_date,
     follow_up_state,
     is_auto_reply,
     is_bounce,
+    merge_outcome,
 )
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
@@ -238,3 +240,25 @@ def test_daily_summary():
 
 def test_reply_rate_is_none_before_anything_is_delivered():
     assert daily_summary([], date(2026, 12, 8), PACIFIC).reply_rate is None
+
+
+# --- merge_outcome ------------------------------------------------------------
+
+NO_REPLY = Outcome(Status.NO_REPLY, None)
+BOUNCED = Outcome(Status.BOUNCED, later(0.01))
+REPLIED = Outcome(Status.REPLIED, later(5))
+
+
+@pytest.mark.parametrize(
+    "current, new, expected",
+    [
+        (NO_REPLY, REPLIED, REPLIED),
+        (NO_REPLY, BOUNCED, BOUNCED),
+        (BOUNCED, REPLIED, REPLIED),  # a reply after a bounce still wins
+        (REPLIED, NO_REPLY, REPLIED),  # the reply was deleted in Gmail: they still replied
+        (BOUNCED, NO_REPLY, BOUNCED),  # a bounce found outside the thread survives
+        (REPLIED, Outcome(Status.REPLIED, later(3)), Outcome(Status.REPLIED, later(3))),
+    ],
+)
+def test_statuses_only_move_forward(current, new, expected):
+    assert merge_outcome(current, new) == expected

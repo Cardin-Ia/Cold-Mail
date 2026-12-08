@@ -230,3 +230,93 @@ those rows, which turns the summary into a to-do list.
 label on the search box, `<th scope="col">`, visible focus outlines, a live region
 announcing the result count, and status shown as text, not color alone.
 Light and dark themes follow the system setting through CSS variables.
+
+## 9. Gmail sync
+
+### Least privilege
+
+- **Scope: `gmail.readonly`.** The code can read mail but has no permission to
+  send, change or delete anything, so even a bug can't touch the mailbox.
+  `_check_read_only` refuses a saved token that grants anything broader.
+- **Headers only.** Every request uses `format=metadata` with a fixed list of
+  headers (`From`, `To`, `Subject`, `Message-ID`, `In-Reply-To`, `References`,
+  plus the auto-reply and bounce markers). Email bodies never leave Google, and the
+  database stores only what the table shows.
+- **Gmail code lives only in the CLI.** `tracker/gmail.py` is the only module that
+  imports Google's libraries, and only `python -m tracker auth|sync` imports it.
+  The web app never does, and the demo deploy doesn't even install them.
+
+### OAuth, locally
+
+`InstalledAppFlow.run_local_server(port=0)` is Google's flow for desktop apps: it
+opens the browser, the user approves read-only access, and a temporary server on
+a random localhost port receives the authorization code. The token is written to
+`secrets/token.json` with `0600` permissions (owner read/write only).
+
+The client ID and secret come from `.env` and are passed with
+`from_client_config`, so there is no `credentials.json` file to accidentally
+commit.
+
+**Gotcha: tokens expire after 7 days in "Testing" mode.** Google only allows
+restricted scopes like `gmail.readonly` in a published app after a security
+review, so a personal project stays in Testing status, where Google expires the
+authorization 7 days after consent. `load_credentials` catches the `RefreshError`
+and `sync` simply opens the browser to sign in again. For a personal tool that's
+the right trade-off; a product for other users would need Google's verification.
+
+### One sync run
+
+1. **New cold emails.** List sent messages matching `GMAIL_QUERY` since the last
+   run. A message counts as a cold email when it starts a new conversation (no
+   `In-Reply-To` or `References`) and isn't addressed to yourself.
+2. **Threads with new incoming mail.** List incoming messages since the last run.
+   Listing returns only IDs, so it's cheap even with a busy inbox, and only threads
+   we track are fetched in full.
+3. **Re-decide statuses** for the emails in those threads, using the pure rules
+   from `status.py`.
+4. **Bounces filed outside the thread** are matched by the `X-Failed-Recipients`
+   address, within 3 days of sending.
+
+So a run costs roughly one request per new email plus one per tracked thread
+with new mail, not one per tracked email.
+
+**Why not Gmail's `history.list`?** It's Google's official incremental sync, but
+history is only guaranteed for about a week, and after that you need a full
+resync anyway. Date-bounded search is simpler and fast enough at ~10 emails a day.
+
+**Dates sent to Gmail are epoch seconds.** Google documents that a search like
+`after:2026/12/08` means midnight *Pacific* time, whatever your timezone;
+`after:1765180800` is one exact moment. Each run also starts an hour before the
+previous one ended, in case mail was indexed late.
+
+**Idempotent and atomic.** Inserts skip known message IDs, so re-reading the
+overlap is harmless. The whole run is one SQLite transaction: if it crashes
+halfway, nothing is saved, the "last sync" time isn't advanced, and the next run
+simply redoes the work.
+
+**Statuses only move forward** (`merge_outcome`): no reply → bounced → replied.
+Deleting a reply in Gmail doesn't make it "no reply" again, and a bounce matched
+by address survives the thread being re-checked later.
+
+### Parsing details that matter
+
+- **Which messages are mine:** Gmail's `SENT` label, not the From address.
+- **Unsent drafts** (`DRAFT` label) in a thread are ignored. Without that, a
+  follow-up you're still writing would count as a reply. A test removes the rule
+  and confirms the test fails without it.
+- **Send time is `internalDate`**, Gmail's own timestamp, not the `Date` header,
+  which the sending program controls.
+- **Addresses go through `email.utils.getaddresses`**, because `"Doe, Jane"
+  <jane@acme.com>` contains a comma and naive splitting breaks it.
+- **Encoded subjects** like `=?UTF-8?B?Q2Fmw6k=?=` are decoded to "Café".
+- **The user's query is parenthesized** before adding `after:`, so
+  `subject:a OR subject:b` can't swallow the date condition.
+
+### How it's tested without a real mailbox
+
+`sync()` receives any object with the four methods of the `GmailApi` protocol.
+The tests pass a `FakeGmail` that stores messages in Gmail's own JSON shape and
+understands the handful of search operators sync uses, so parsing, querying and
+the rules are all exercised together, with no network or credentials. The real
+client was checked by building its requests offline and comparing the URLs with
+the API reference.

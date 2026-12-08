@@ -106,6 +106,19 @@ def classify_thread(original: Message, thread: Iterable[Message]) -> Outcome:
     return Outcome(Status.NO_REPLY, None)
 
 
+_PROGRESS = {Status.NO_REPLY: 0, Status.BOUNCED: 1, Status.REPLIED: 2}
+
+
+def merge_outcome(current: Outcome, new: Outcome) -> Outcome:
+    """Statuses only move forward: no reply -> bounced -> replied.
+
+    Re-checking a thread must never undo what was already learned. If you delete
+    a reply in Gmail, they still replied. And a bounce that Gmail filed outside
+    the thread (found by address instead) must survive the thread being re-checked.
+    """
+    return new if _PROGRESS[new.status] >= _PROGRESS[current.status] else current
+
+
 # --- Dates ------------------------------------------------------------------
 
 
