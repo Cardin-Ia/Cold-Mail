@@ -257,10 +257,10 @@ The client ID and secret come from `.env` and are passed with
 `from_client_config`, so there is no `credentials.json` file to accidentally
 commit.
 
-**Gotcha: tokens expire after 7 days in "Testing" mode.** Google only allows
-restricted scopes like `gmail.readonly` in a published app after a security
-review, so a personal project stays in Testing status, where Google expires the
-authorization 7 days after consent. `load_credentials` catches the `RefreshError`
+**Gotcha: tokens expire after 7 days in "Testing" mode.** Publishing an app that
+uses a restricted scope like `gmail.readonly` means going through Google's
+verification for restricted scopes, so a personal project stays in Testing
+status, where Google expires the authorization 7 days after consent. `load_credentials` catches the `RefreshError`
 and `sync` simply opens the browser to sign in again. For a personal tool that's
 the right trade-off; a product for other users would need Google's verification.
 
@@ -285,8 +285,8 @@ history is only guaranteed for about a week, and after that you need a full
 resync anyway. Date-bounded search is simpler and fast enough at ~10 emails a day.
 
 **Dates sent to Gmail are epoch seconds.** Google documents that a search like
-`after:2026/12/08` means midnight *Pacific* time, whatever your timezone;
-`after:1765180800` is one exact moment. Each run also starts an hour before the
+`after:2026/12/08` means midnight *Pacific* time, whatever your timezone, while
+`after:1796716800` names one exact moment (that same midnight, as epoch seconds). Each run also starts an hour before the
 previous one ended, in case mail was indexed late.
 
 **Idempotent and atomic.** Inserts skip known message IDs, so re-reading the
