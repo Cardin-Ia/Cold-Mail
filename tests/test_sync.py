@@ -365,6 +365,22 @@ def test_a_reply_arriving_later_is_added_to_the_saved_conversation(gmail, conn):
     assert conversation(conn, "m1") == [("m1", MessageKind.SENT), ("r1", MessageKind.REPLY)]
 
 
+def test_a_follow_up_sent_before_any_reply_is_added_to_the_conversation(gmail, conn):
+    gmail.sent("m1", "t1", T0, "jane@acme.example")
+    run(gmail, conn, hours(1))
+    gmail.sent(
+        "f1",
+        "t1",
+        hours(170),
+        "jane@acme.example",
+        in_reply_to="<m1@mail.example>",
+        body="Just following up",
+    )
+    run(gmail, conn, hours(171))
+    assert conversation(conn, "m1") == [("m1", MessageKind.SENT), ("f1", MessageKind.FOLLOW_UP)]
+    assert status_of(conn, "m1")[0] is Status.NO_REPLY  # your own follow-up isn't a reply
+
+
 def test_emails_synced_before_conversations_were_saved_get_them_once(gmail, conn):
     gmail.sent("m1", "t1", T0, "jane@acme.example")
     gmail.received("r1", "t1", hours(5), "jane@acme.example", reply_to="m1")

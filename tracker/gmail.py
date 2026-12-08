@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -25,7 +26,8 @@ from tracker.config import Settings
 from tracker.sync import HEADERS
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
-RETRIES = 3  # retried with exponential backoff on rate limits and server errors
+RETRIES = 5  # retried with exponential backoff on rate limits and server errors
+THREAD_INTERVAL_S = 0.2  # at most 5 thread downloads a second (50 quota units)
 
 
 class LoginRequired(Exception):
@@ -113,6 +115,19 @@ class GmailClient:
 
     def __init__(self, creds: Credentials) -> None:
         self._users = build("gmail", "v1", credentials=creds, cache_discovery=False).users()
+        self._last_thread_request = 0.0
+
+    def _pace_thread_requests(self) -> None:
+        """Space out thread downloads to stay under Gmail's per-user rate limit.
+
+        Reading a thread costs 10 quota units, and the first sync after an
+        upgrade reads every tracked thread. Without pacing, a few dozen in a row
+        trip "rateLimitExceeded".
+        """
+        wait = self._last_thread_request + THREAD_INTERVAL_S - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        self._last_thread_request = time.monotonic()
 
     def my_address(self) -> str:
         return self._users.getProfile(userId="me").execute(num_retries=RETRIES)["emailAddress"]
@@ -138,6 +153,7 @@ class GmailClient:
 
     def get_thread(self, thread_id: str) -> dict:
         """A whole thread with message bodies. Only called for tracked threads."""
+        self._pace_thread_requests()
         request = self._users.threads().get(userId="me", id=thread_id, format="full")
         try:
             return request.execute(num_retries=RETRIES)

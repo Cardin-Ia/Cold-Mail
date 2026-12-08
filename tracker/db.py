@@ -25,7 +25,11 @@ def connect(path: Path | str) -> sqlite3.Connection:
     """Open (creating if needed) the database at `path` and make sure the tables exist."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
+    # FastAPI runs a request's dependency setup and teardown in thread-pool
+    # threads that can differ, so the connection may be closed on another thread
+    # than the one that opened it. Each connection still serves one request at a
+    # time, so turning off sqlite3's same-thread check is safe here.
+    conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")  # SQLite ignores REFERENCES unless asked
     conn.executescript(SCHEMA)  # CREATE ... IF NOT EXISTS, so this is safe every time

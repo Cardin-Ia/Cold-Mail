@@ -156,10 +156,11 @@ export async function sync(api, store, { query, now, lookbackDays, onProgress = 
     touched.add(msg.threadId);
   }
 
-  // 2. Tracked threads with incoming mail since the last run, and emails whose
-  //    conversation was never saved.
+  // 2. Tracked threads with new mail since the last run (a reply, or a follow-up
+  //    you sent, which belongs in the conversation even before anyone answers),
+  //    and emails whose conversation was never saved.
   const tracked = store.trackedThreads();
-  for (const ref of await api.listMessages(`-in:sent after:${since}`)) {
+  for (const ref of await api.listMessages(`after:${since}`)) {
     if (tracked.has(ref.threadId)) touched.add(ref.threadId);
   }
   for (const threadId of store.threadsWithoutConversation()) touched.add(threadId);

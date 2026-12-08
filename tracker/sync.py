@@ -6,7 +6,7 @@ tests can hand it a fake mailbox. The real implementation is
 
 One run:
   1. Find new cold emails: sent messages matching GMAIL_QUERY that start a thread.
-  2. Find tracked threads that received mail since the last run.
+  2. Find tracked threads with new mail since the last run (theirs or yours).
   3. Re-read those threads: decide each email's status and save its conversation
      (the text of the email, the replies and so on) for the detail view.
   4. Catch bounces that Gmail filed outside the original thread, by address.
@@ -175,10 +175,11 @@ def sync(
         report.new_emails.append(f"{name} <{address}>" if name else address)
         touched.add(msg.thread_id)  # it may already have replies
 
-    # 2. Tracked threads with incoming mail since the last run. Listing returns
-    #    only IDs, so this is cheap even with a busy inbox.
+    # 2. Tracked threads with new mail since the last run: a reply, or a follow-up
+    #    you sent, which belongs in the conversation even before anyone answers.
+    #    Listing returns only IDs, so this is cheap even with a busy inbox.
     tracked = db.tracked_threads(conn)
-    for ref in api.list_messages(f"-in:sent after:{since}"):
+    for ref in api.list_messages(f"after:{since}"):
         if ref["threadId"] in tracked:
             touched.add(ref["threadId"])
 

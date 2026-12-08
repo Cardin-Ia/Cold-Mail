@@ -168,3 +168,24 @@ def test_get_email(conn):
 def test_last_sync_round_trip(conn):
     db.set_last_sync(conn, SENT)
     assert db.last_sync(conn) == SENT
+
+
+def test_a_session_can_be_closed_on_another_thread(tmp_path):
+    # FastAPI may run a dependency's setup and teardown on different threads.
+    import threading
+
+    cm = db.session(tmp_path / "test.db")
+    conn = cm.__enter__()
+    conn.execute("SELECT 1")
+    errors = []
+
+    def finish():
+        try:
+            cm.__exit__(None, None, None)
+        except Exception as exc:
+            errors.append(exc)
+
+    worker = threading.Thread(target=finish)
+    worker.start()
+    worker.join()
+    assert errors == []
