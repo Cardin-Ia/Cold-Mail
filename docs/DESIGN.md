@@ -64,7 +64,7 @@ address bounced but the other person answered, the email worked.
 
 - Timestamps are stored in UTC; "which day" questions are answered in your
   timezone. An email sent at 8:30 pm in California is already the next day in
-  UTC, and counting from the UTC date would make the follow-up a day early.
+  UTC, and counting from the UTC date would make the follow-up a day late.
 - The follow-up date adds 7 **calendar days** to the local send date, not 168
   hours to the timestamp. The test `test_daylight_saving_change_does_not_shift_the_follow_up`
   shows the bug that avoids: an email sent the night clocks spring forward would
@@ -81,3 +81,60 @@ handling two-label suffixes like `.co.uk`. Personal providers (gmail.com…) sho
 the domain because there is no company to guess. It's a heuristic and the tests
 document exactly what it does; a perfect answer would need the Public Suffix
 List and still couldn't turn `jpmchase.com` into "JPMorgan Chase".
+
+## 4. Storage: SQLite, one table, plain SQL
+
+**SQLite.** The whole database is one file, there is no server to run, and Python
+ships with the driver. For one person adding ~10 rows a day (about 3,650 a year)
+it is far more than enough.
+
+**No ORM.** Two tables and about ten queries, all in `tracker/db.py`. Writing the
+SQL by hand keeps every query visible. An ORM such as SQLAlchemy pays off with many
+tables, relationships and migrations; this project has none of those yet.
+
+**One `emails` table, no separate `companies` or `contacts`.** Nothing is stored
+about a company except its name, so a second table would only add a join. If
+company-level data appears (notes, application status), splitting it out is a
+straightforward migration. Until then, YAGNI.
+
+**The database guards its own invariants.** Two `CHECK` constraints:
+`status` must be one of the three values, and `status_changed_at` is set exactly
+when the status isn't `no_reply`. A bug in Python can't store "replied" without a
+reply time; SQLite refuses the write.
+
+**Sync is idempotent.** `gmail_message_id` is `UNIQUE` and inserts use
+`ON CONFLICT DO NOTHING`, so running sync twice, or crashing halfway and running
+again, never duplicates a row.
+
+**Timestamps are UTC text** like `2026-12-08T17:04:00Z`. SQLite has no date type;
+this format sorts correctly as a string and SQLite's date functions understand it.
+
+**SQL injection.** Every value is passed as a parameter (`?` or `:name`). The
+one place SQL is assembled, the optional `WHERE` for filters, joins fixed fragments
+only. There is a test that searches for `'; DROP TABLE emails; --`.
+
+**Search escapes LIKE wildcards.** `%` and `_` are wildcards inside `LIKE`, so a
+search for "100%" would otherwise match "1000". The search text is escaped and
+the query uses `ESCAPE '\'`.
+
+## 5. Demo data
+
+- **Invented companies on `.example` addresses.** RFC 2606 reserves `.example`
+  for documentation, so no mail can ever be delivered to a demo address, and
+  nothing in a screenshot belongs to a real person.
+- **Generated relative to now, not fixed dates.** Fixed dates would make the demo
+  look abandoned a month later: everything overdue, no replies today. The tests
+  open the demo at 12:30 am, 9 am and 11:54 pm, today and 200 days from now, and
+  check that every summary box has something in it.
+- **Seeded randomness.** `random.Random(61)` gives varied-looking data that is the
+  same on every start, which keeps screenshots and bug reports reproducible.
+- **Demo company names go through the same `company_from_email` heuristic** as
+  real data, so the demo shows what the real app would show.
+
+## 6. Configuration is validated at startup
+
+Settings are a pydantic-settings class, so a typo such as `TIMEZONE=Mars/Olympus`
+or `APP_MODE=prod` stops the app immediately with a clear message, instead of
+failing later in a confusing place. `APP_MODE` defaults to `demo`: an
+unconfigured deploy shows fake data, never real data. The Google client secret is
+a `SecretStr`, so printing the settings shows `**********` instead of the secret.

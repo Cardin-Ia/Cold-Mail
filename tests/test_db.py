@@ -1,0 +1,103 @@
+import sqlite3
+from datetime import UTC, datetime
+
+import pytest
+
+from tracker import db
+from tracker.models import Status
+from tracker.status import Outcome
+
+SENT = datetime(2026, 12, 1, 17, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def conn(tmp_path):
+    connection = db.connect(tmp_path / "test.db")
+    yield connection
+    connection.close()
+
+
+def add(conn, message_id="m1", **overrides):
+    values = {
+        "gmail_message_id": message_id,
+        "gmail_thread_id": f"thread-{message_id}",
+        "company": "Acme",
+        "contact_name": "Jane Doe",
+        "contact_email": "jane@acme.example",
+        "subject": "Internship inquiry",
+        "sent_at": SENT,
+    } | overrides
+    return db.insert_email(conn, **values)
+
+
+def test_inserting_the_same_message_twice_keeps_one_row(conn):
+    assert add(conn) is True
+    assert add(conn) is False
+    assert len(db.list_emails(conn)) == 1
+
+
+def test_round_trip_keeps_utc_timestamps(conn):
+    add(conn)
+    email = db.list_emails(conn)[0]
+    assert email.sent_at == SENT
+    assert email.status is Status.NO_REPLY
+    assert email.status_changed_at is None
+
+
+def test_set_status_reports_whether_anything_changed(conn):
+    add(conn)
+    replied = Outcome(Status.REPLIED, datetime(2026, 12, 2, 9, 0, tzinfo=UTC))
+    assert db.set_status(conn, "m1", replied) is True
+    assert db.set_status(conn, "m1", replied) is False
+    assert db.list_emails(conn)[0].status_changed_at == replied.changed_at
+
+
+def test_database_rejects_an_unknown_status(conn):
+    add(conn)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE emails SET status = 'ghosted', status_changed_at = '2026-12-02'")
+
+
+def test_database_rejects_a_reply_without_a_time(conn):
+    add(conn)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE emails SET status = 'replied'")
+
+
+def test_filter_by_status(conn):
+    add(conn, "m1")
+    add(conn, "m2")
+    db.set_status(conn, "m2", Outcome(Status.BOUNCED, SENT))
+    assert [e.gmail_message_id for e in db.list_emails(conn, status=Status.BOUNCED)] == ["m2"]
+
+
+def test_newest_first(conn):
+    add(conn, "old", sent_at=datetime(2026, 11, 1, tzinfo=UTC))
+    add(conn, "new", sent_at=datetime(2026, 12, 1, tzinfo=UTC))
+    assert [e.gmail_message_id for e in db.list_emails(conn)] == ["new", "old"]
+
+
+@pytest.mark.parametrize("query", ["acme", "ACME", "jane@", "doe", "inquiry"])
+def test_search_matches_company_address_name_and_subject_ignoring_case(conn, query):
+    add(conn)
+    assert len(db.list_emails(conn, search=query)) == 1
+
+
+def test_search_treats_percent_and_underscore_literally(conn):
+    add(conn, "m1", subject="100% committed")
+    add(conn, "m2", subject="1000 users")
+    assert [e.gmail_message_id for e in db.list_emails(conn, search="100%")] == ["m1"]
+    assert db.list_emails(conn, search="_") == []
+
+
+def test_search_input_cannot_change_the_query(conn):
+    add(conn)
+    assert db.list_emails(conn, search="'; DROP TABLE emails; --") == []
+    assert len(db.list_emails(conn)) == 1
+
+
+def test_sync_state_upserts(conn):
+    assert db.get_state(conn, "last_sync_at") is None
+    db.set_state(conn, "last_sync_at", "1")
+    db.set_state(conn, "last_sync_at", "2")
+    assert db.get_state(conn, "last_sync_at") == "2"
