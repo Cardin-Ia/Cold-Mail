@@ -23,6 +23,23 @@ CREATE INDEX IF NOT EXISTS idx_emails_status_sent ON emails (status, sent_at);
 -- Sync looks emails up by thread when new mail arrives.
 CREATE INDEX IF NOT EXISTS idx_emails_thread ON emails (gmail_thread_id);
 
+-- The conversation each cold email started, for its detail view: the email you
+-- sent, then replies, your follow-ups, auto-replies and bounce notices. Bodies
+-- are plain text (HTML is converted during sync).
+-- The key includes email_id because Gmail can put two of your cold emails in one
+-- thread, and a bounce notice without reply headers is shown under both.
+CREATE TABLE IF NOT EXISTS messages (
+    email_id          INTEGER NOT NULL REFERENCES emails (id) ON DELETE CASCADE,
+    gmail_message_id  TEXT NOT NULL,
+    kind              TEXT NOT NULL
+                      CHECK (kind IN ('sent', 'follow_up', 'reply', 'auto_reply', 'bounce')),
+    sender            TEXT NOT NULL DEFAULT '',  -- From header
+    recipients        TEXT NOT NULL DEFAULT '',  -- To header
+    sent_at           TEXT NOT NULL,
+    body              TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (email_id, gmail_message_id)
+);
+
 -- Small key/value store for sync bookkeeping, e.g. when the last sync ran.
 CREATE TABLE IF NOT EXISTS sync_state (
     key   TEXT PRIMARY KEY,

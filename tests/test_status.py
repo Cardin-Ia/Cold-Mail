@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from tracker.models import Email, FollowUp, Message, Status
+from tracker.models import Email, FollowUp, Message, MessageKind, Status
 from tracker.status import (
     Outcome,
     classify_thread,
@@ -13,6 +13,7 @@ from tracker.status import (
     is_auto_reply,
     is_bounce,
     merge_outcome,
+    message_kind,
 )
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
@@ -44,6 +45,36 @@ def bounce(hours: float = 0.01) -> Message:
 
 def my_follow_up(hours: float = 24 * 7) -> Message:
     return Message(sent_at=later(hours), from_me=True, headers={"in-reply-to": ORIGINAL_ID})
+
+
+# --- message_kind ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("msg", "kind"),
+    [
+        (reply(), MessageKind.REPLY),
+        (reply(**{"auto-submitted": "auto-replied"}), MessageKind.AUTO_REPLY),
+        (bounce(), MessageKind.BOUNCE),
+        (my_follow_up(), MessageKind.FOLLOW_UP),
+    ],
+)
+def test_message_kind(msg, kind):
+    assert message_kind(msg, original()) is kind
+
+
+def test_reply_to_a_different_email_in_the_same_thread_is_not_part_of_the_conversation():
+    other = reply(**{"in-reply-to": "<cold-2@mail.gmail.com>"})
+    assert message_kind(other, original()) is None
+
+
+def test_another_cold_email_gmail_put_in_the_same_thread_is_not_a_follow_up():
+    next_cold_email = Message(sent_at=later(1), from_me=True, headers={"message-id": "<cold-2@x>"})
+    assert message_kind(next_cold_email, original()) is None
+
+
+def test_message_from_before_the_email_was_sent_is_not_part_of_the_conversation():
+    assert message_kind(reply(hours=-1), original()) is None
 
 
 # --- classify_thread ----------------------------------------------------------

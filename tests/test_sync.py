@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from tracker import db
-from tracker.models import Status
+from tracker.models import MessageKind, Status
 from tracker.sync import OVERLAP, sync
 
 ME = "me@student.example"
@@ -28,25 +28,32 @@ class FakeGmail:
     def __init__(self):
         self.messages: dict[str, dict] = {}
         self.queries: list[str] = []
+        self.threads_read: list[str] = []
 
-    def add(self, id, thread, at, labels, headers):
+    def add(self, id, thread, at, labels, headers, body=""):
         self.messages[id] = {
             "id": id,
             "threadId": thread,
             "labelIds": labels,
             "internalDate": str(int(at.timestamp() * 1000)),
-            "payload": {"headers": [{"name": k, "value": v} for k, v in headers.items()]},
+            "payload": {
+                "mimeType": "text/plain",
+                "headers": [{"name": k, "value": v} for k, v in headers.items()],
+                "body": {"data": base64.urlsafe_b64encode(body.encode()).decode()},
+            },
         }
 
-    def sent(self, id, thread, at, to, subject="Internship inquiry", labels=("SENT",), **extra):
+    def sent(
+        self, id, thread, at, to, subject="Internship inquiry", labels=("SENT",), body="", **extra
+    ):
         headers = {"From": ME, "To": to, "Subject": subject, "Message-ID": f"<{id}@mail.example>"}
-        self.add(id, thread, at, list(labels), headers | _header_names(extra))
+        self.add(id, thread, at, list(labels), headers | _header_names(extra), body)
 
-    def received(self, id, thread, at, sender, reply_to=None, **extra):
+    def received(self, id, thread, at, sender, reply_to=None, body="", **extra):
         headers = {"From": sender, "To": ME, "Message-ID": f"<{id}@mail.example>"}
         if reply_to:
             headers["In-Reply-To"] = f"<{reply_to}@mail.example>"
-        self.add(id, thread, at, ["INBOX"], headers | _header_names(extra))
+        self.add(id, thread, at, ["INBOX"], headers | _header_names(extra), body)
 
     # --- GmailApi ---
 
@@ -72,9 +79,12 @@ class FakeGmail:
         return refs
 
     def get_message(self, message_id):
-        return self.messages[message_id]
+        # Like format=metadata: headers, no body.
+        message = self.messages[message_id]
+        return message | {"payload": {"headers": message["payload"]["headers"]}}
 
     def get_thread(self, thread_id):
+        self.threads_read.append(thread_id)
         messages = [m for m in self.messages.values() if m["threadId"] == thread_id]
         return {"id": thread_id, "messages": sorted(messages, key=lambda m: int(m["internalDate"]))}
 
@@ -260,3 +270,125 @@ def test_old_bounce_for_the_same_address_is_ignored(gmail, conn):
     gmail.sent("m1", "t1", T0, "jane@acme.example")
     run(gmail, conn, hours(1))
     assert status_of(conn, "m1")[0] is Status.NO_REPLY
+
+
+# --- Conversations ----------------------------------------------------------------
+
+
+def conversation(conn, message_id):
+    email_id = db.email_id_for(conn, message_id)
+    return [(m.gmail_message_id, m.kind) for m in db.conversation(conn, email_id)]
+
+
+def test_the_conversation_is_saved_with_bodies(gmail, conn):
+    gmail.sent("m1", "t1", T0, "Jane Doe <jane@acme.example>", body="Hi Jane,\r\nCan we talk?")
+    gmail.received(
+        "a1",
+        "t1",
+        hours(0.1),
+        "jane@acme.example",
+        reply_to="m1",
+        auto_submitted="auto-replied",
+        body="I'm away this week.",
+    )
+    gmail.received(
+        "r1", "t1", hours(5), "Jane Doe <jane@acme.example>", reply_to="m1", body="Sure, Thursday?"
+    )
+    gmail.sent(
+        "f1",
+        "t1",
+        hours(6),
+        "jane@acme.example",
+        in_reply_to="<r1@mail.example>",
+        references="<m1@mail.example> <r1@mail.example>",
+        body="Thursday works!",
+    )
+
+    run(gmail, conn, hours(7))
+
+    messages = db.conversation(conn, db.email_id_for(conn, "m1"))
+    assert [(m.gmail_message_id, m.kind) for m in messages] == [
+        ("m1", MessageKind.SENT),
+        ("a1", MessageKind.AUTO_REPLY),
+        ("r1", MessageKind.REPLY),
+        ("f1", MessageKind.FOLLOW_UP),
+    ]
+    sent, _, reply, _ = messages
+    assert (sent.sender, sent.recipients, sent.body) == (
+        ME,
+        "Jane Doe <jane@acme.example>",
+        "Hi Jane,\nCan we talk?",
+    )
+    assert (reply.sender, reply.sent_at, reply.body) == (
+        "Jane Doe <jane@acme.example>",
+        hours(5),
+        "Sure, Thursday?",
+    )
+
+
+def test_a_bounce_is_saved_in_the_conversation(gmail, conn):
+    gmail.sent("m1", "t1", T0, "jane@acme.example")
+    bounce(gmail, "b1", "t1", hours(0.05))
+    run(gmail, conn, hours(1))
+    assert conversation(conn, "m1") == [("m1", MessageKind.SENT), ("b1", MessageKind.BOUNCE)]
+
+
+def test_drafts_are_not_saved(gmail, conn):
+    gmail.sent("m1", "t1", T0, "jane@acme.example")
+    gmail.sent(
+        "d1",
+        "t1",
+        hours(30),
+        "jane@acme.example",
+        labels=("DRAFT",),
+        in_reply_to="<m1@mail.example>",
+        body="unsent thoughts",
+    )
+    run(gmail, conn, hours(31))
+    assert conversation(conn, "m1") == [("m1", MessageKind.SENT)]
+
+
+def test_two_emails_in_one_thread_each_get_only_their_own_conversation(gmail, conn):
+    gmail.sent("m1", "t1", T0, "jane@acme.example")
+    gmail.sent("m2", "t1", hours(1), "sam@globex.example")
+    gmail.received("r2", "t1", hours(4), "sam@globex.example", reply_to="m2")
+    run(gmail, conn, hours(5))
+    assert conversation(conn, "m1") == [("m1", MessageKind.SENT)]
+    assert conversation(conn, "m2") == [("m2", MessageKind.SENT), ("r2", MessageKind.REPLY)]
+
+
+def test_a_reply_arriving_later_is_added_to_the_saved_conversation(gmail, conn):
+    gmail.sent("m1", "t1", T0, "jane@acme.example")
+    run(gmail, conn, hours(1))
+    gmail.received("r1", "t1", hours(20), "jane@acme.example", reply_to="m1", body="Yes!")
+    run(gmail, conn, hours(21))
+    assert conversation(conn, "m1") == [("m1", MessageKind.SENT), ("r1", MessageKind.REPLY)]
+
+
+def test_emails_synced_before_conversations_were_saved_get_them_once(gmail, conn):
+    gmail.sent("m1", "t1", T0, "jane@acme.example")
+    gmail.received("r1", "t1", hours(5), "jane@acme.example", reply_to="m1")
+    run(gmail, conn, hours(6))
+    conn.execute("DELETE FROM messages")  # what an older version's database looks like
+
+    gmail.threads_read.clear()
+    run(gmail, conn, hours(48))  # no new mail since the last run
+    assert gmail.threads_read == ["t1"]
+    assert conversation(conn, "m1") == [("m1", MessageKind.SENT), ("r1", MessageKind.REPLY)]
+
+    gmail.threads_read.clear()
+    run(gmail, conn, hours(49))
+    assert gmail.threads_read == []  # nothing left to fill in
+
+
+def test_a_thread_deleted_in_gmail_is_skipped(gmail, conn):
+    gmail.sent("m1", "t1", T0, "jane@acme.example")
+    gmail.received("r1", "t1", hours(5), "jane@acme.example", reply_to="m1")
+    run(gmail, conn, hours(6))
+    conn.execute("DELETE FROM messages")
+    gmail.messages.clear()  # the real client returns no messages for a deleted thread
+
+    run(gmail, conn, hours(48))
+
+    assert status_of(conn, "m1") == (Status.REPLIED, hours(5))
+    assert conversation(conn, "m1") == []

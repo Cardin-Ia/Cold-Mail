@@ -25,6 +25,16 @@ class FollowUp(StrEnum):
     OVERDUE = "overdue"  # the follow-up date has passed
 
 
+class MessageKind(StrEnum):
+    """The part a message plays in the conversation a cold email started."""
+
+    SENT = "sent"  # the cold email itself
+    FOLLOW_UP = "follow_up"  # anything you wrote later in the same conversation
+    REPLY = "reply"
+    AUTO_REPLY = "auto_reply"  # out-of-office and other automatic answers
+    BOUNCE = "bounce"  # a delivery-failure notice
+
+
 @dataclass(frozen=True)
 class Email:
     """One cold email you sent: a row of the `emails` table."""
@@ -55,3 +65,15 @@ class Message:
 
     def header(self, name: str) -> str:
         return self.headers.get(name.lower(), "")
+
+
+@dataclass(frozen=True)
+class ConversationMessage:
+    """A message shown in an email's detail view: a row of the `messages` table."""
+
+    gmail_message_id: str
+    kind: MessageKind
+    sender: str  # From header, e.g. "Jane Doe <jane@acme.com>"
+    recipients: str  # To header
+    sent_at: datetime  # timezone-aware, UTC
+    body: str  # plain text, never HTML

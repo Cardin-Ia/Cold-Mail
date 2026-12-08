@@ -82,13 +82,13 @@ the domain because there is no company to guess. It's a heuristic and the tests
 document exactly what it does; a perfect answer would need the Public Suffix
 List and still couldn't turn `jpmchase.com` into "JPMorgan Chase".
 
-## 4. Storage: SQLite, one table, plain SQL
+## 4. Storage: SQLite and plain SQL
 
 **SQLite.** The whole database is one file, there is no server to run, and Python
 ships with the driver. For one person adding ~10 rows a day (about 3,650 a year)
 it is far more than enough.
 
-**No ORM.** Two tables and about ten queries, all in `tracker/db.py`. Writing the
+**No ORM.** Three tables and about fifteen queries, all in `tracker/db.py`. Writing the
 SQL by hand keeps every query visible. An ORM such as SQLAlchemy pays off with many
 tables, relationships and migrations; this project has none of those yet.
 
@@ -96,6 +96,14 @@ tables, relationships and migrations; this project has none of those yet.
 about a company except its name, so a second table would only add a join. If
 company-level data appears (notes, application status), splitting it out is a
 straightforward migration. Until then, YAGNI.
+
+**Conversations go in a second table, `messages`.** One row per message shown in
+an email's detail view: the email itself, replies, follow-ups, auto-replies and
+bounce notices, each with a `kind` and its text. The key is
+`(email_id, gmail_message_id)` rather than the Gmail ID alone, because Gmail can
+put two of your cold emails in one thread, and a bounce notice without reply
+headers belongs to both. `REFERENCES emails (id)` is enforced: SQLite only checks
+foreign keys after `PRAGMA foreign_keys = ON`, which `connect()` runs.
 
 **The database guards its own invariants.** Two `CHECK` constraints:
 `status` must be one of the three values, and `status_changed_at` is set exactly
@@ -130,6 +138,11 @@ the query uses `ESCAPE '\'`.
   same on every start, which keeps screenshots and bug reports reproducible.
 - **Demo company names go through the same `company_from_email` heuristic** as
   real data, so the demo shows what the real app would show.
+- **Every email has a made-up conversation** that matches its status: a reply at
+  the moment it "replied" (quoting the original the way Gmail does), a bounce
+  notice for bounced ones, and an occasional out-of-office. They're generated
+  after the statuses, from a separate random stream per email, so adding them
+  couldn't change which emails are overdue or replied.
 
 ## 6. Configuration is validated at startup
 
@@ -144,6 +157,7 @@ a `SecretStr`, so printing the settings shows `**********` instead of the secret
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/emails?status=&q=&follow_up=` | The table: newest first, filtered by status, search text and follow-up state |
+| `GET /api/emails/{id}` | One email with its conversation, for the detail view |
 | `GET /api/summary` | The daily summary: replies today, follow-ups due today and overdue, totals |
 | `GET /api/health` | For uptime checks |
 | `GET /docs` | Interactive API docs that FastAPI generates from the type hints |
@@ -163,6 +177,16 @@ Production uses the defaults. This is dependency injection without a framework.
 
 **Read-only by design.** No endpoint writes. Data only enters through the sync
 command on your own machine, which keeps the public demo safe to leave open.
+
+**The quoted part of a reply is split off when it's served, not when it's
+stored.** Replies end with the whole conversation so far ("On Mon, Dec 1, … wrote:"
+and `>` lines). `split_quoted()` finds that marker and the API returns `body` and
+`quoted` separately; the page folds `quoted` away. It's a heuristic, so the stored
+text stays complete and the rule can improve without re-syncing. When it's unsure
+(answers written between quoted lines) it hides nothing.
+
+**API responses are `Cache-Control: no-store`.** They now contain email text,
+which shouldn't sit in the browser's disk cache, and the data should never be stale.
 
 **Follow-up state is filtered in Python, not SQL.** It depends on today's date
 in your timezone, which SQLite doesn't know about. At a few thousand rows, filtering
@@ -223,6 +247,13 @@ aborts the previous one with an `AbortController`: otherwise a slow answer for
 a reload and can be bookmarked. `history.replaceState` updates it without
 adding a history entry for every keystroke.
 
+**Clicking an email opens its conversation** in a native `<dialog>`: the email you
+sent, then each reply, follow-up, auto-reply or bounce, oldest first. `showModal()`
+gives a focus trap, Escape to close and an inert page behind it for free; on a
+phone it fills the screen. The open email is in the URL too (`?email=12`). Email
+text is plain text in a `white-space: pre-wrap` block, inserted with
+`textContent` like everything else: line breaks show, nothing is parsed as HTML.
+
 **The summary cards are also filters.** Clicking "Overdue follow-ups" shows just
 those rows, which turns the summary into a to-do list.
 
@@ -238,10 +269,13 @@ Light and dark themes follow the system setting through CSS variables.
 - **Scope: `gmail.readonly`.** The code can read mail but has no permission to
   send, change or delete anything, so even a bug can't touch the mailbox.
   `_check_read_only` refuses a saved token that grants anything broader.
-- **Headers only.** Every request uses `format=metadata` with a fixed list of
-  headers (`From`, `To`, `Subject`, `Message-ID`, `In-Reply-To`, `References`,
-  plus the auto-reply and bounce markers). Email bodies never leave Google, and the
-  database stores only what the table shows.
+- **Bodies only for your cold email threads.** Single messages (new sent mail,
+  bounce notices) are read with `format=metadata` and a fixed list of headers.
+  Only threads that one of your cold emails started are read with `format=full`,
+  for the detail view; the rest of the inbox is only ever listed by ID. The text
+  is stored in the local SQLite file (gitignored), never in the public demo.
+  Showing conversations needed the bodies; the scope didn't change, since
+  `gmail.readonly` covers both.
 - **Gmail code lives only in the CLI.** `tracker/gmail.py` is the only module that
   imports Google's libraries, and only `python -m tracker auth|sync` imports it.
   The web app never does, and the demo deploy doesn't even install them.
@@ -272,8 +306,10 @@ the right trade-off; a product for other users would need Google's verification.
 2. **Threads with new incoming mail.** List incoming messages since the last run.
    Listing returns only IDs, so it's cheap even with a busy inbox, and only threads
    we track are fetched in full.
-3. **Re-decide statuses** for the emails in those threads, using the pure rules
-   from `status.py`.
+3. **Re-read those threads** (one request each, with bodies): re-decide each
+   email's status with the pure rules from `status.py`, and save its conversation.
+   Emails whose conversation was never saved (synced by an older version) are
+   fetched once here too, so upgrading needs no migration step.
 4. **Bounces filed outside the thread** are matched by the `X-Failed-Recipients`
    address, within 3 days of sending.
 
@@ -311,6 +347,20 @@ by address survives the thread being re-checked later.
 - **Encoded subjects** like `=?UTF-8?B?Q2Fmw6k=?=` are decoded to "Café".
 - **The user's query is parenthesized** before adding `after:`, so
   `subject:a OR subject:b` can't swallow the date condition.
+- **Bodies are a tree of MIME parts.** `extract_text()` walks it and keeps the
+  `text/plain` parts, falling back to the HTML part converted to text with the
+  standard library's `HTMLParser` (scripts and styles dropped, a line break per
+  `<div>` the way Gmail writes lines). Attachments and the copy of your email
+  inside a bounce notice are skipped. Gmail returns the bytes in the sender's
+  charset, so they're decoded with the declared charset, falling back to UTF-8
+  with replacement characters rather than crashing. Text is capped at 20,000
+  characters.
+- **A message belongs to a conversation** if `message_kind()` says so: it came
+  after the email and references it, or, for a bounce, has no reply headers at
+  all. Your own message without reply headers is another cold email that Gmail
+  filed in the same thread, not a follow-up; a test caught that case.
+- **A thread deleted in Gmail** comes back as a 404; the client treats it as an
+  empty thread so one deletion can't make every sync fail.
 
 ### How it's tested without a real mailbox
 

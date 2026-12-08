@@ -19,6 +19,7 @@ from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 
 from tracker.config import Settings
 from tracker.sync import HEADERS
@@ -136,7 +137,11 @@ class GmailClient:
         return request.execute(num_retries=RETRIES)
 
     def get_thread(self, thread_id: str) -> dict:
-        request = self._users.threads().get(
-            userId="me", id=thread_id, format="metadata", metadataHeaders=list(HEADERS)
-        )
-        return request.execute(num_retries=RETRIES)
+        """A whole thread with message bodies. Only called for tracked threads."""
+        request = self._users.threads().get(userId="me", id=thread_id, format="full")
+        try:
+            return request.execute(num_retries=RETRIES)
+        except HttpError as exc:
+            if exc.status_code == 404:  # you deleted the thread in Gmail
+                return {"id": thread_id, "messages": []}
+            raise

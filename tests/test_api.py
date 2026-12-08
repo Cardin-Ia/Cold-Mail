@@ -90,6 +90,46 @@ def test_summary(client):
     assert summary["total"] == client.get("/api/emails").json()["count"]
 
 
+# --- Email detail -----------------------------------------------------------------
+
+
+def first_email(client, **params):
+    return client.get("/api/emails", params=params).json()["emails"][0]
+
+
+def test_email_detail_shows_the_sent_email_and_the_reply(client):
+    email = first_email(client, status="replied")
+    detail = client.get(f"/api/emails/{email['id']}").json()
+
+    assert {k: detail[k] for k in email} == email  # the same fields as in the list
+    sent, reply = detail["messages"][:2]
+    assert sent["kind"] == "sent"
+    assert sent["sent_at"] == email["sent_at"]
+    assert email["contact_email"] in sent["recipients"]
+    assert sent["body"] and sent["quoted"] == ""
+    assert reply["kind"] == "reply"
+    assert reply["sent_at"] == email["status_changed_at"]
+    assert email["contact_email"] in reply["sender"]
+    assert reply["quoted"].startswith("On ")  # the quoted original is split off
+    assert "wrote:" not in reply["body"]
+
+
+def test_bounced_email_detail_has_the_bounce_notice(client):
+    email = first_email(client, status="bounced")
+    kinds = [m["kind"] for m in client.get(f"/api/emails/{email['id']}").json()["messages"]]
+    assert kinds == ["sent", "bounce"]
+
+
+def test_unknown_email_is_404(client):
+    response = client.get("/api/emails/99999")
+    assert response.status_code == 404
+    assert client.get("/api/emails/not-a-number").status_code == 422
+
+
+def test_api_responses_are_not_cached(client):
+    assert client.get("/api/emails").headers["cache-control"] == "no-store"
+
+
 def test_serves_the_front_end_with_security_headers(client):
     response = client.get("/")
     assert response.status_code == 200
@@ -123,6 +163,14 @@ def gmail_app(tmp_path):
         )
     settings = Settings(_env_file=None, app_mode=Mode.GMAIL, database_path=path)
     return create_app(settings, clock=fixed_clock)
+
+
+def test_gmail_mode_detail_before_the_conversation_was_synced(gmail_app):
+    with TestClient(gmail_app, base_url="http://localhost:8000") as local:
+        (email,) = local.get("/api/emails").json()["emails"]
+        detail = local.get(f"/api/emails/{email['id']}").json()
+    assert detail["contact_email"] == "jane@acme.example"
+    assert detail["messages"] == []  # the page says to run sync
 
 
 def test_gmail_mode_reads_the_real_database_on_localhost(gmail_app):

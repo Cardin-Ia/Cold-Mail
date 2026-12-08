@@ -20,6 +20,8 @@ has a public demo that only ever shows generated fake data.
 - **Daily summary:** replies that arrived today, follow-ups due today, overdue
   follow-ups (oldest first), emails sent today and the reply rate. Clicking a card
   filters the table.
+- **Click any email to read the conversation:** the email you sent, their reply,
+  your follow-ups, auto-replies and bounce notices, with quoted text folded away.
 - **Filters and search:** status tabs plus a search box over company, name,
   address and subject. Filters stay in the URL, so a view can be bookmarked.
 - **Smart status detection:** out-of-office auto-replies don't count as replies,
@@ -37,7 +39,7 @@ has a public demo that only ever shows generated fake data.
 ```mermaid
 flowchart LR
     subgraph laptop["Your laptop only"]
-        Gmail[("Gmail API<br/>read-only")] -->|headers only| Sync["python -m tracker sync"]
+        Gmail[("Gmail API<br/>read-only")] -->|your cold email threads| Sync["python -m tracker sync"]
         Sync -->|writes| DB[("SQLite<br/>data/tracker.db")]
     end
     DB -->|reads| API["FastAPI<br/>/api/emails, /api/summary"]
@@ -136,14 +138,14 @@ day 8. Replied and bounced emails need no follow-up.
 
 ```bash
 pip install -r requirements-dev.txt
-pytest              # 116 tests, about a second
+pytest              # 165 tests, about a second
 ruff check . && ruff format --check .
 ```
 
 The tests cover every status rule and its edge cases (auto-replies, drafts,
 same-subject threads, bounces outside the thread), the day 6/7/8 boundaries,
-timezones and daylight saving, the database constraints, the API, and the Gmail
-sync against a fake mailbox. No network or Google account is needed. GitHub
+timezones and daylight saving, the database constraints, the API, turning MIME
+and HTML email bodies into text, and the Gmail sync against a fake mailbox. No network or Google account is needed. GitHub
 Actions runs them on Python 3.11 and 3.13 for every push.
 
 ## Deploying the demo
@@ -165,8 +167,8 @@ The full reasoning, with the trade-offs, is in [docs/DESIGN.md](docs/DESIGN.md).
 
 - **The web app never touches Gmail.** Only the sync command does, on my
   machine. That's what makes it safe to deploy the same code publicly.
-- **Least privilege:** the `gmail.readonly` scope, and only headers are requested.
-  Email bodies never leave Google.
+- **Least privilege:** the `gmail.readonly` scope. Message text is downloaded only
+  for threads that one of your cold emails started, and stays in a local file.
 - **The rules are pure functions** (`tracker/status.py`): no database, network or
   clock, with "today" passed in. That makes the riskiest logic the easiest to test.
 - **FastAPI + SQLite + plain SQL:** typed validation and `/docs` for free, a
@@ -187,6 +189,7 @@ The full reasoning, with the trade-offs, is in [docs/DESIGN.md](docs/DESIGN.md).
 tracker/
   status.py      pure rules: status, follow-up dates, daily summary
   sync.py        Gmail → rules → database (talks to Gmail through a small interface)
+  bodies.py      email text: MIME parts and HTML to plain text, quoted replies
   gmail.py       OAuth and the read-only Gmail client (the only Google import)
   db.py          every SQL query; schema.sql has the tables
   main.py        FastAPI app: JSON API + static front end

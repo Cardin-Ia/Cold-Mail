@@ -17,14 +17,15 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from tracker import db, demo
+from tracker.bodies import split_quoted
 from tracker.config import Mode, Settings
-from tracker.models import Email, FollowUp, Status
+from tracker.models import ConversationMessage, Email, FollowUp, MessageKind, Status
 from tracker.status import daily_summary, follow_up_date, follow_up_state, local_date
 
 STATIC_DIR = Path(__file__).with_name("static")
@@ -70,6 +71,19 @@ class EmailOut(BaseModel):
     status_changed_at: datetime | None
     follow_up_on: date | None  # None once it replied or bounced
     follow_up: FollowUp
+
+
+class MessageOut(BaseModel):
+    kind: MessageKind
+    sender: str
+    recipients: str
+    sent_at: datetime
+    body: str  # what this message says, as plain text
+    quoted: str  # the earlier messages it quotes; the page folds this away
+
+
+class EmailDetail(EmailOut):
+    messages: list[MessageOut]  # oldest first, starting with the email you sent
 
 
 class EmailList(BaseModel):
@@ -157,6 +171,10 @@ def create_app(settings: Settings | None = None, clock: Clock = utc_now) -> Fast
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
+        if request.url.path.startswith("/api/"):
+            # Email text must not linger in the browser's disk cache, and the data
+            # should always be fresh.
+            response.headers.setdefault("Cache-Control", "no-store")
         if not request.url.path.startswith(_DOCS_PATHS):
             response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
         return response
@@ -181,6 +199,17 @@ def create_app(settings: Settings | None = None, clock: Clock = utc_now) -> Fast
             follow_up=state,
         )
 
+    def message_out(msg: ConversationMessage) -> MessageOut:
+        body, quoted = split_quoted(msg.body)
+        return MessageOut(
+            kind=msg.kind,
+            sender=msg.sender,
+            recipients=msg.recipients,
+            sent_at=msg.sent_at,
+            body=body,
+            quoted=quoted,
+        )
+
     @app.get("/api/health")
     def health() -> dict[str, str]:
         """For uptime checks: is the server up, and which mode is it in?"""
@@ -200,6 +229,15 @@ def create_app(settings: Settings | None = None, clock: Clock = utc_now) -> Fast
             # Follow-up state depends on today's date, so it's filtered here, not in SQL.
             emails = [e for e in emails if e.follow_up is follow_up]
         return EmailList(count=len(emails), emails=emails)
+
+    @app.get("/api/emails/{email_id}", responses={404: {"description": "No such email"}})
+    def get_email(conn: Conn, email_id: int) -> EmailDetail:
+        """One email with its conversation: what you sent, replies, bounces."""
+        email = db.get_email(conn, email_id)
+        if email is None:
+            raise HTTPException(status_code=404, detail="No email with this id")
+        messages = [message_out(m) for m in db.conversation(conn, email_id)]
+        return EmailDetail(**to_out(email, today()).model_dump(), messages=messages)
 
     @app.get("/api/summary")
     def summary(conn: Conn) -> SummaryOut:

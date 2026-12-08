@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from tracker.models import Email, Status
+from tracker.models import ConversationMessage, Email, MessageKind, Status
 from tracker.status import Outcome
 
 SCHEMA = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
@@ -27,6 +27,7 @@ def connect(path: Path | str) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")  # SQLite ignores REFERENCES unless asked
     conn.executescript(SCHEMA)  # CREATE ... IF NOT EXISTS, so this is safe every time
     return conn
 
@@ -102,6 +103,17 @@ def set_status(conn: sqlite3.Connection, gmail_message_id: str, outcome: Outcome
         (outcome.status.value, changed_at, gmail_message_id, outcome.status.value, changed_at),
     )
     return cursor.rowcount == 1
+
+
+def get_email(conn: sqlite3.Connection, email_id: int) -> Email | None:
+    row = conn.execute("SELECT * FROM emails WHERE id = ?", (email_id,)).fetchone()
+    return _to_email(row) if row else None
+
+
+def email_id_for(conn: sqlite3.Connection, gmail_message_id: str) -> int | None:
+    row = conn.execute("SELECT id FROM emails WHERE gmail_message_id = ?", (gmail_message_id,))
+    found = row.fetchone()
+    return found[0] if found else None
 
 
 def is_tracked(conn: sqlite3.Connection, gmail_message_id: str) -> bool:
@@ -182,6 +194,65 @@ def _to_email(row: sqlite3.Row) -> Email:
         status=Status(row["status"]),
         status_changed_at=from_db_time(row["status_changed_at"]),
     )
+
+
+# --- Conversations --------------------------------------------------------------
+
+
+def save_message(conn: sqlite3.Connection, email_id: int, msg: ConversationMessage) -> None:
+    """Store a message of an email's conversation, replacing an older copy of it."""
+    conn.execute(
+        """
+        INSERT INTO messages (email_id, gmail_message_id, kind, sender, recipients, sent_at, body)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (email_id, gmail_message_id) DO UPDATE SET
+            kind = excluded.kind, sender = excluded.sender, recipients = excluded.recipients,
+            sent_at = excluded.sent_at, body = excluded.body
+        """,
+        (
+            email_id,
+            msg.gmail_message_id,
+            msg.kind.value,
+            msg.sender,
+            msg.recipients,
+            to_db_time(msg.sent_at),
+            msg.body,
+        ),
+    )
+
+
+def conversation(conn: sqlite3.Connection, email_id: int) -> list[ConversationMessage]:
+    """The stored messages of an email's conversation, oldest first."""
+    rows = conn.execute(
+        "SELECT * FROM messages WHERE email_id = ? ORDER BY sent_at, gmail_message_id",
+        (email_id,),
+    )
+    return [
+        ConversationMessage(
+            gmail_message_id=row["gmail_message_id"],
+            kind=MessageKind(row["kind"]),
+            sender=row["sender"],
+            recipients=row["recipients"],
+            sent_at=from_db_time(row["sent_at"]),
+            body=row["body"],
+        )
+        for row in rows
+    ]
+
+
+def threads_without_conversation(conn: sqlite3.Connection) -> set[str]:
+    """Threads of emails whose conversation was never stored.
+
+    Emails synced before conversations were saved, for example. Sync fetches
+    these threads once, and then they have at least the email you sent.
+    """
+    rows = conn.execute(
+        """
+        SELECT DISTINCT gmail_thread_id FROM emails
+        WHERE NOT EXISTS (SELECT 1 FROM messages WHERE messages.email_id = emails.id)
+        """
+    )
+    return {row[0] for row in rows}
 
 
 # --- Sync bookkeeping ---------------------------------------------------------

@@ -7,8 +7,12 @@ tests can hand it a fake mailbox. The real implementation is
 One run:
   1. Find new cold emails: sent messages matching GMAIL_QUERY that start a thread.
   2. Find tracked threads that received mail since the last run.
-  3. Re-decide the status of every email in those threads.
+  3. Re-read those threads: decide each email's status and save its conversation
+     (the text of the email, the replies and so on) for the detail view.
   4. Catch bounces that Gmail filed outside the original thread, by address.
+
+Only threads that one of your cold emails started are ever read in full. The rest
+of the mailbox is only listed by ID or read as headers.
 """
 
 from __future__ import annotations
@@ -23,11 +27,13 @@ from email.utils import getaddresses
 from typing import Protocol
 
 from tracker import db
+from tracker.bodies import extract_text
 from tracker.companies import company_from_email
-from tracker.models import Message, Status
-from tracker.status import Outcome, classify_thread, merge_outcome
+from tracker.models import ConversationMessage, Message, MessageKind, Status
+from tracker.status import Outcome, classify_thread, merge_outcome, message_kind
 
-# Only these headers are requested from Gmail. Bodies are never downloaded.
+# The headers requested when a single message is read (new sent mail, bounces).
+# Bodies are only downloaded with whole threads of tracked emails.
 HEADERS = (
     "From", "To", "Subject", "Message-ID", "In-Reply-To", "References", "Content-Type",
     "Auto-Submitted", "X-Autoreply", "X-Autorespond", "Precedence", "X-Failed-Recipients",
@@ -47,8 +53,9 @@ class GmailApi(Protocol):
 
     def my_address(self) -> str: ...
     def list_messages(self, query: str) -> Iterable[dict]: ...  # {"id", "threadId"}
-    def get_message(self, message_id: str) -> dict: ...
-    def get_thread(self, thread_id: str) -> dict: ...  # {"id", "messages": [...]}
+    def get_message(self, message_id: str) -> dict: ...  # headers only
+    # {"id", "messages": [...]} with bodies; no messages if the thread was deleted
+    def get_thread(self, thread_id: str) -> dict: ...
 
 
 # --- Parsing Gmail's JSON -------------------------------------------------------
@@ -61,6 +68,7 @@ class GmailMessage:
     labels: frozenset[str]
     received_at: datetime  # Gmail's internalDate, not the sender-controlled Date header
     headers: dict[str, str]  # lowercase names
+    body: str = ""  # plain text; empty when only headers were requested
 
     @property
     def from_me(self) -> bool:
@@ -86,6 +94,7 @@ def parse_message(raw: dict) -> GmailMessage:
         labels=frozenset(raw.get("labelIds", [])),
         received_at=datetime.fromtimestamp(int(raw["internalDate"]) / 1000, UTC),
         headers=headers,
+        body=extract_text(raw.get("payload", {})),
     )
 
 
@@ -174,7 +183,10 @@ def sync(
         if ref["threadId"] in tracked:
             touched.add(ref["threadId"])
 
-    # 3. Re-decide the status of the emails in those threads.
+    # Also emails whose conversation was never saved (synced by an older version).
+    touched |= db.threads_without_conversation(conn)
+
+    # 3. Re-decide the status of the emails in those threads and save their messages.
     for thread_id in sorted(touched):
         raw = api.get_thread(thread_id)
         thread = [parse_message(m) for m in raw.get("messages", [])]
@@ -205,16 +217,35 @@ def _since(conn: sqlite3.Connection, now: datetime, lookback_days: int) -> int:
 def _reclassify(
     conn: sqlite3.Connection, thread_id: str, thread: list[GmailMessage], report: SyncReport
 ) -> None:
-    by_id = {m.id: m for m in thread}
-    messages = [m.for_rules() for m in thread if not m.labels & IGNORED_LABELS]
+    usable = [m for m in thread if not m.labels & IGNORED_LABELS]
+    for_rules = {m.id: m.for_rules() for m in usable}
     for email in db.emails_in_thread(conn, thread_id):
-        original = by_id.get(email.gmail_message_id)
+        original = for_rules.get(email.gmail_message_id)
         if original is None:
             continue  # deleted from Gmail: keep what we already know
         current = Outcome(email.status, email.status_changed_at)
-        outcome = merge_outcome(current, classify_thread(original.for_rules(), messages))
+        outcome = merge_outcome(current, classify_thread(original, for_rules.values()))
         if db.set_status(conn, email.gmail_message_id, outcome):
             report.status_changes.append((email.contact_email, outcome.status))
+
+        for msg in usable:
+            if msg.id == email.gmail_message_id:
+                kind = MessageKind.SENT
+            else:
+                kind = message_kind(for_rules[msg.id], original)
+            if kind is not None:
+                db.save_message(conn, email.id, _conversation_message(msg, kind))
+
+
+def _conversation_message(msg: GmailMessage, kind: MessageKind) -> ConversationMessage:
+    return ConversationMessage(
+        gmail_message_id=msg.id,
+        kind=kind,
+        sender=msg.headers.get("from", ""),
+        recipients=msg.headers.get("to", ""),
+        sent_at=msg.received_at,
+        body=msg.body,
+    )
 
 
 def _match_bounces_by_address(

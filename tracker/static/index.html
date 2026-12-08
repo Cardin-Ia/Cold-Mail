@@ -85,6 +85,19 @@
     </section>
   </main>
 
+  <dialog id="detail" class="detail" aria-labelledby="detail-subject">
+    <header class="detail-head">
+      <div class="detail-title">
+        <p id="detail-company" class="detail-company"></p>
+        <h2 id="detail-subject"></h2>
+        <p id="detail-meta" class="detail-meta"></p>
+      </div>
+      <button type="button" id="detail-close" class="close-button" aria-label="Close">×</button>
+    </header>
+    <!-- Focused on open, so arrow keys and space scroll the conversation. -->
+    <div id="detail-messages" class="thread" tabindex="-1" autofocus></div>
+  </dialog>
+
   <footer class="muted">
     Read-only view. Gmail is only read by the sync command, on your own machine.
     <a href="/docs">API docs</a>

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from tracker.models import Email, FollowUp, Message, Status
+from tracker.models import Email, FollowUp, Message, MessageKind, Status
 
 DEFAULT_FOLLOW_UP_DAYS = 7
 
@@ -73,6 +73,27 @@ def answers(msg: Message, original: Message) -> bool:
     return not referenced or original_id in referenced
 
 
+def message_kind(msg: Message, original: Message) -> MessageKind | None:
+    """The part `msg` plays in the conversation `original` started.
+
+    None means it isn't part of that conversation: it came earlier, or it
+    answers a different email that Gmail grouped into the same thread. Call
+    this for the other messages of the thread, not for `original` itself.
+    """
+    if msg.sent_at < original.sent_at or not answers(msg, original):
+        return None
+    if msg.from_me:
+        # Your follow-ups reply to something in the conversation. A message of yours
+        # without reply headers is another cold email that Gmail filed in this thread.
+        replying_to = message_ids(f"{msg.header('in-reply-to')} {msg.header('references')}")
+        return MessageKind.FOLLOW_UP if replying_to else None
+    if is_bounce(msg):
+        return MessageKind.BOUNCE
+    if is_auto_reply(msg):
+        return MessageKind.AUTO_REPLY
+    return MessageKind.REPLY
+
+
 @dataclass(frozen=True)
 class Outcome:
     status: Status
@@ -92,12 +113,11 @@ def classify_thread(original: Message, thread: Iterable[Message]) -> Outcome:
     first_reply: datetime | None = None
     first_bounce: datetime | None = None
     for msg in sorted(thread, key=lambda m: m.sent_at):
-        if msg.from_me or msg.sent_at < original.sent_at or not answers(msg, original):
-            continue
-        if is_bounce(msg):
-            first_bounce = first_bounce or msg.sent_at
-        elif not is_auto_reply(msg):
+        kind = message_kind(msg, original)
+        if kind is MessageKind.REPLY:
             first_reply = first_reply or msg.sent_at
+        elif kind is MessageKind.BOUNCE:
+            first_bounce = first_bounce or msg.sent_at
 
     if first_reply:
         return Outcome(Status.REPLIED, first_reply)

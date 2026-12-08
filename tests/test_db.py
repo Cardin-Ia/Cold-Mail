@@ -1,10 +1,10 @@
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from tracker import db
-from tracker.models import Status
+from tracker.models import ConversationMessage, MessageKind, Status
 from tracker.status import Outcome
 
 SENT = datetime(2026, 12, 1, 17, 0, tzinfo=UTC)
@@ -101,3 +101,64 @@ def test_sync_state_upserts(conn):
     db.set_state(conn, "last_sync_at", "1")
     db.set_state(conn, "last_sync_at", "2")
     assert db.get_state(conn, "last_sync_at") == "2"
+
+
+# --- Conversations ----------------------------------------------------------------
+
+
+def message(id, kind=MessageKind.REPLY, hours=5, body="Sure!"):
+    return ConversationMessage(
+        gmail_message_id=id,
+        kind=kind,
+        sender="Jane Doe <jane@acme.example>",
+        recipients="me@student.example",
+        sent_at=SENT + timedelta(hours=hours),
+        body=body,
+    )
+
+
+def test_conversation_is_returned_oldest_first(conn):
+    add(conn)
+    email_id = db.email_id_for(conn, "m1")
+    db.save_message(conn, email_id, message("r1", hours=5))
+    db.save_message(conn, email_id, message("m1", MessageKind.SENT, hours=0, body="Hi"))
+    assert [m.gmail_message_id for m in db.conversation(conn, email_id)] == ["m1", "r1"]
+    assert db.conversation(conn, email_id)[0] == message("m1", MessageKind.SENT, 0, "Hi")
+
+
+def test_saving_a_message_again_updates_it(conn):
+    add(conn)
+    email_id = db.email_id_for(conn, "m1")
+    db.save_message(conn, email_id, message("r1", body="old"))
+    db.save_message(conn, email_id, message("r1", body="new"))
+    assert [m.body for m in db.conversation(conn, email_id)] == ["new"]
+
+
+def test_a_message_must_belong_to_an_email(conn):
+    with pytest.raises(sqlite3.IntegrityError):
+        db.save_message(conn, 999, message("r1"))
+
+
+def test_unknown_message_kind_is_rejected(conn):
+    add(conn)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO messages (email_id, gmail_message_id, kind, sent_at) "
+            "VALUES (?, 'x', 'spam', '2026-12-01T00:00:00Z')",
+            (db.email_id_for(conn, "m1"),),
+        )
+
+
+def test_threads_without_a_saved_conversation(conn):
+    add(conn, "m1")
+    add(conn, "m2")
+    db.save_message(conn, db.email_id_for(conn, "m1"), message("m1", MessageKind.SENT, 0))
+    assert db.threads_without_conversation(conn) == {"thread-m2"}
+
+
+def test_get_email(conn):
+    add(conn)
+    email_id = db.email_id_for(conn, "m1")
+    assert db.get_email(conn, email_id).contact_email == "jane@acme.example"
+    assert db.get_email(conn, email_id + 1) is None
+    assert db.email_id_for(conn, "nope") is None

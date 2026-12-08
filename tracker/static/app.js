@@ -7,6 +7,13 @@
 "use strict";
 
 const STATUS_LABELS = { no_reply: "No reply", replied: "Replied", bounced: "Bounced" };
+const KIND_LABELS = {
+  sent: "Sent",
+  follow_up: "Follow-up",
+  reply: "Reply",
+  auto_reply: "Auto-reply",
+  bounce: "Bounce notice",
+};
 const FOLLOW_UP_LABELS = { due: "Follow-ups due today", overdue: "Overdue follow-ups" };
 const SEARCH_DELAY_MS = 250;
 const CARD_LIST_LIMIT = 3;
@@ -18,10 +25,12 @@ const state = {
   status: params.get("status") || "",
   followUp: params.get("follow_up") || "",
   q: params.get("q") || "",
+  email: params.get("email") || "", // the email open in the detail view
 };
 
 let today = null; // "YYYY-MM-DD" in the server's timezone, from /api/summary
 let inFlight = null; // AbortController for the latest /api/emails request
+let detailRequest = null; // AbortController for the latest /api/emails/{id} request
 
 const $ = (id) => document.getElementById(id);
 
@@ -53,8 +62,38 @@ const longDate = new Intl.DateTimeFormat(undefined, {
   weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC",
 });
 
+// Message times are shown in the app's timezone (set from /api/summary), like every
+// other date on the page, not in whatever timezone the browser happens to be in.
+let messageTime = timeFormat(undefined);
+
+function timeFormat(timeZone) {
+  const options = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
+  try {
+    return new Intl.DateTimeFormat(undefined, { ...options, timeZone });
+  } catch {
+    return new Intl.DateTimeFormat(undefined, options); // a timezone this browser doesn't know
+  }
+}
+
 function formatDay(isoDay) {
   return shortDate.format(parseDay(isoDay));
+}
+
+/** "Jane Doe <jane@acme.com>" -> "Jane Doe"; a bare address stays as it is. */
+function displayName(header) {
+  const match = header.match(/^\s*"?([^"<]*?)"?\s*<([^>]*)>\s*$/);
+  if (!match) return header.trim();
+  return match[1].trim() || match[2].trim();
+}
+
+function writeUrl() {
+  const query = new URLSearchParams();
+  if (state.status) query.set("status", state.status);
+  if (state.followUp) query.set("follow_up", state.followUp);
+  if (state.q.trim()) query.set("q", state.q.trim());
+  if (state.email) query.set("email", state.email);
+  const search = query.toString();
+  history.replaceState(null, "", search ? `?${search}` : location.pathname);
 }
 
 async function getJSON(url, signal) {
@@ -80,6 +119,7 @@ const who = (e) => `${e.contact_name || e.contact_email} · ${e.company}`;
 async function loadSummary() {
   const s = await getJSON("/api/summary");
   today = s.today;
+  messageTime = timeFormat(s.timezone);
 
   $("today-line").textContent =
     `${longDate.format(parseDay(s.today))} · ${s.timezone.replaceAll("_", " ")} · ` +
@@ -112,6 +152,14 @@ function statusBadge(status) {
   return el("span", STATUS_LABELS[status] || status, `badge badge-${status}`);
 }
 
+/** "3d overdue" / "today" / "in 4d", with a class for its color. */
+function followUpNote(email) {
+  const days = daysBetween(today, email.follow_up_on);
+  if (email.follow_up === "overdue") return el("span", `${-days}d overdue`, "follow-note overdue");
+  if (email.follow_up === "due") return el("span", "today", "follow-note due");
+  return el("span", `in ${days}d`, "follow-note muted");
+}
+
 function followUpCell(email) {
   const cell = el("td");
   if (email.follow_up === "not_needed") {
@@ -119,19 +167,22 @@ function followUpCell(email) {
     cell.setAttribute("aria-label", "No follow-up needed");
     return cell;
   }
-  const date = el("span", formatDay(email.follow_up_on), "follow-date");
-  const days = daysBetween(today, email.follow_up_on);
-  let note;
-  if (email.follow_up === "overdue") note = el("span", `${-days}d overdue`, "follow-note overdue");
-  else if (email.follow_up === "due") note = el("span", "today", "follow-note due");
-  else note = el("span", `in ${days}d`, "follow-note muted");
-  cell.append(date, note);
+  cell.append(el("span", formatDay(email.follow_up_on), "follow-date"), followUpNote(email));
   return cell;
 }
 
 function emailRow(email) {
   const row = el("tr");
   row.className = `row-${email.follow_up}`;
+  // The whole row opens the email; the button makes that reachable by keyboard
+  // and screen readers. Its click bubbles up to the row's handler.
+  row.addEventListener("click", () => {
+    if (!getSelection().toString()) openEmail(email.id, email); // not while selecting text
+  });
+  const open = el("button", email.company, "row-link");
+  open.type = "button";
+  const company = el("td", "", "company");
+  company.append(open);
 
   const contact = el("td");
   contact.append(
@@ -148,7 +199,7 @@ function emailRow(email) {
   const status = el("td");
   status.append(statusBadge(email.status));
 
-  row.append(el("td", email.company, "company"), contact, subject, sent, status, followUpCell(email));
+  row.append(company, contact, subject, sent, status, followUpCell(email));
   return row;
 }
 
@@ -157,9 +208,7 @@ async function loadEmails() {
   if (state.status) query.set("status", state.status);
   if (state.followUp) query.set("follow_up", state.followUp);
   if (state.q.trim()) query.set("q", state.q.trim());
-
-  const search = query.toString();
-  history.replaceState(null, "", search ? `?${search}` : location.pathname);
+  writeUrl();
 
   // Cancel the previous request: if "acm" answers after "acme", the older
   // results must not overwrite the newer ones.
@@ -185,6 +234,104 @@ async function loadEmails() {
       ? "No emails match these filters."
       : "No emails yet. Run `python -m tracker sync` to import them from Gmail.";
   }
+}
+
+// --- Detail view: the conversation of one email -------------------------------
+
+function messageCard(message, repliedBefore) {
+  const mine = message.kind === "sent" || message.kind === "follow_up";
+  const label =
+    message.kind === "follow_up" && repliedBefore ? "Your reply" : KIND_LABELS[message.kind];
+
+  const from = el("span", mine ? "You" : displayName(message.sender), "message-from");
+  from.title = message.sender;
+  const time = el("time", messageTime.format(new Date(message.sent_at)), "message-time");
+  time.dateTime = message.sent_at;
+  const head = el("header", "", "message-head");
+  head.append(from, el("span", label || message.kind, `kind kind-${message.kind}`), time);
+
+  const card = el("article", "", `message message-${message.kind}`);
+  card.append(head);
+  if (mine && message.recipients) card.append(el("p", `To ${message.recipients}`, "message-to"));
+  // Plain text in a pre-wrap block: line breaks show, and nothing is parsed as HTML.
+  const body = message.body || "(No text)";
+  card.append(el("div", body, message.body ? "message-body" : "message-body muted"));
+  if (message.quoted) {
+    const quoted = el("details", "", "message-quoted");
+    quoted.append(el("summary", "Show quoted text"), el("div", message.quoted, "message-body"));
+    card.append(quoted);
+  }
+  return card;
+}
+
+function renderDetailHeader(email) {
+  $("detail-company").textContent = email.company;
+  $("detail-subject").textContent = email.subject || "(no subject)";
+  const contact = email.contact_name
+    ? `${email.contact_name} · ${email.contact_email}`
+    : email.contact_email;
+  const meta = [el("span", contact), statusBadge(email.status)];
+  if (email.follow_up !== "not_needed" && today) {
+    const followUp = el("span", `Follow up ${formatDay(email.follow_up_on)} · `);
+    followUp.append(followUpNote(email));
+    meta.push(followUp);
+  }
+  $("detail-meta").replaceChildren(...meta);
+}
+
+function renderMessages(messages) {
+  if (messages.length === 0) {
+    const note = "This conversation hasn't been downloaded yet. " +
+      "Run `python -m tracker sync`, then open it again.";
+    $("detail-messages").replaceChildren(el("p", note, "muted thread-note"));
+    return;
+  }
+  let replied = false;
+  const cards = messages.map((message) => {
+    const card = messageCard(message, replied);
+    replied ||= message.kind === "reply";
+    return card;
+  });
+  $("detail-messages").replaceChildren(...cards);
+}
+
+/** Open the detail view. `preview` is the row's data, shown while the rest loads. */
+async function openEmail(id, preview = null) {
+  state.email = String(id);
+  writeUrl();
+  if (preview) renderDetailHeader(preview);
+  else $("detail-subject").textContent = "Loading…";
+  $("detail-messages").replaceChildren(el("p", "Loading the conversation…", "muted thread-note"));
+  const dialog = $("detail");
+  if (!dialog.open) dialog.showModal();
+
+  detailRequest?.abort();
+  detailRequest = new AbortController();
+  try {
+    const email = await getJSON(`/api/emails/${encodeURIComponent(id)}`, detailRequest.signal);
+    renderDetailHeader(email);
+    renderMessages(email.messages);
+    $("detail-messages").scrollTop = 0;
+  } catch (error) {
+    if (error.name === "AbortError") return;
+    $("detail-messages").replaceChildren(
+      el("p", `Couldn't load this email (${error.message}).`, "muted thread-note"),
+    );
+  }
+}
+
+function wireUpDetail() {
+  const dialog = $("detail");
+  $("detail-close").addEventListener("click", () => dialog.close());
+  // A click on the dimmed backdrop lands on the <dialog> itself: close.
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+  dialog.addEventListener("close", () => {
+    detailRequest?.abort();
+    state.email = "";
+    writeUrl();
+  });
 }
 
 // --- Filters --------------------------------------------------------------------
@@ -243,10 +390,12 @@ function wireUp() {
 
 async function main() {
   wireUp();
+  wireUpDetail();
   renderFilters();
   try {
     await loadSummary(); // sets `today`, which the table's follow-up column needs
     await loadEmails();
+    if (state.email) openEmail(state.email); // a link to one email, e.g. ?email=12
   } catch (error) {
     showError(error);
   }
