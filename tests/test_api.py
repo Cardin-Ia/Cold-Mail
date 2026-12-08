@@ -1,0 +1,138 @@
+from datetime import UTC, date, datetime
+
+import pytest
+from fastapi.testclient import TestClient
+
+from tracker import db
+from tracker.config import Mode, Settings
+from tracker.main import create_app
+
+NOW = datetime(2026, 12, 8, 18, 0, tzinfo=UTC)  # 10 am Pacific
+TODAY = date(2026, 12, 8)
+
+
+def fixed_clock() -> datetime:
+    return NOW
+
+
+@pytest.fixture
+def client(tmp_path):
+    settings = Settings(_env_file=None, app_mode=Mode.DEMO, database_path=tmp_path / "real.db")
+    with TestClient(create_app(settings, clock=fixed_clock)) as test_client:
+        yield test_client
+
+
+def test_health(client):
+    assert client.get("/api/health").json() == {"status": "ok", "mode": "demo"}
+
+
+def test_lists_emails_newest_first_with_follow_up_fields(client):
+    body = client.get("/api/emails").json()
+    emails = body["emails"]
+    assert body["count"] == len(emails) > 20
+    sent = [e["sent_at"] for e in emails]
+    assert sent == sorted(sent, reverse=True)
+    assert {"company", "contact_email", "sent_on", "status", "follow_up_on", "follow_up"} <= set(
+        emails[0]
+    )
+
+
+@pytest.mark.parametrize("status", ["no_reply", "replied", "bounced"])
+def test_filter_by_status(client, status):
+    emails = client.get("/api/emails", params={"status": status}).json()["emails"]
+    assert emails
+    assert {e["status"] for e in emails} == {status}
+
+
+def test_replied_and_bounced_emails_have_no_follow_up_date(client):
+    for status in ("replied", "bounced"):
+        for email in client.get("/api/emails", params={"status": status}).json()["emails"]:
+            assert email["follow_up_on"] is None
+            assert email["follow_up"] == "not_needed"
+
+
+def test_unknown_status_is_rejected(client):
+    assert client.get("/api/emails", params={"status": "ghosted"}).status_code == 422
+
+
+def test_overlong_search_is_rejected(client):
+    assert client.get("/api/emails", params={"q": "x" * 201}).status_code == 422
+
+
+def test_search(client):
+    everything = client.get("/api/emails").json()["emails"]
+    company = everything[0]["company"]
+    found = client.get("/api/emails", params={"q": company.lower()}).json()["emails"]
+    assert found
+    assert all(
+        company.lower() in " ".join([e["company"], e["contact_email"], e["subject"]]).lower()
+        or company.lower() in (e["contact_name"] or "").lower()
+        for e in found
+    )
+    assert client.get("/api/emails", params={"q": "no such company"}).json()["count"] == 0
+
+
+def test_filter_overdue_follow_ups(client):
+    overdue = client.get("/api/emails", params={"follow_up": "overdue"}).json()["emails"]
+    assert overdue
+    assert all(e["status"] == "no_reply" for e in overdue)
+    assert all(date.fromisoformat(e["follow_up_on"]) < TODAY for e in overdue)
+
+
+def test_summary(client):
+    summary = client.get("/api/summary").json()
+    assert summary["today"] == "2026-12-08"
+    assert summary["mode"] == "demo"
+    assert summary["replies_today"]
+    assert all(e["status"] == "replied" for e in summary["replies_today"])
+    assert all(e["follow_up_on"] == "2026-12-08" for e in summary["due_today"])
+    assert summary["overdue"]
+    assert summary["total"] == client.get("/api/emails").json()["count"]
+
+
+def test_serves_the_front_end_with_security_headers(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "default-src 'self'" in response.headers["content-security-policy"]
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_demo_mode_never_touches_the_real_database(client, tmp_path):
+    client.get("/api/emails")
+    client.get("/api/summary")
+    assert not (tmp_path / "real.db").exists()
+
+
+# --- Real-data (gmail) mode -------------------------------------------------------
+
+
+@pytest.fixture
+def gmail_app(tmp_path):
+    path = tmp_path / "real.db"
+    with db.session(path) as conn:
+        db.insert_email(
+            conn,
+            gmail_message_id="m1",
+            gmail_thread_id="t1",
+            company="Acme",
+            contact_name="Jane Doe",
+            contact_email="jane@acme.example",
+            subject="Internship inquiry",
+            sent_at=datetime(2026, 12, 1, 17, 0, tzinfo=UTC),
+        )
+    settings = Settings(_env_file=None, app_mode=Mode.GMAIL, database_path=path)
+    return create_app(settings, clock=fixed_clock)
+
+
+def test_gmail_mode_reads_the_real_database_on_localhost(gmail_app):
+    with TestClient(gmail_app, base_url="http://localhost:8000") as local:
+        emails = local.get("/api/emails").json()["emails"]
+    assert [e["contact_email"] for e in emails] == ["jane@acme.example"]
+    assert emails[0]["follow_up"] == "due"  # sent Dec 1, today is Dec 8
+
+
+@pytest.mark.parametrize("host", ["tracker.onrender.com", "192.168.1.20", "evil.example"])
+def test_gmail_mode_refuses_requests_not_addressed_to_localhost(gmail_app, host):
+    with TestClient(gmail_app, base_url=f"http://{host}") as remote:
+        assert remote.get("/api/emails").status_code == 400

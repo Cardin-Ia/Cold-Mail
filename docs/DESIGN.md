@@ -138,3 +138,60 @@ or `APP_MODE=prod` stops the app immediately with a clear message, instead of
 failing later in a confusing place. `APP_MODE` defaults to `demo`: an
 unconfigured deploy shows fake data, never real data. The Google client secret is
 a `SecretStr`, so printing the settings shows `**********` instead of the secret.
+
+## 7. The API
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/emails?status=&q=&follow_up=` | The table: newest first, filtered by status, search text and follow-up state |
+| `GET /api/summary` | The daily summary: replies today, follow-ups due today and overdue, totals |
+| `GET /api/health` | For uptime checks |
+| `GET /docs` | Interactive API docs that FastAPI generates from the type hints |
+
+**FastAPI over Flask.** Query parameters are typed, so `?status=ghosted` or a
+201-character search is rejected with a 422 before any of my code runs, and the
+response models double as documentation at `/docs`. Flask would work; this gets
+validation and docs from the type hints for free.
+
+**Plain `def` endpoints, not `async def`.** `sqlite3` blocks while it reads.
+FastAPI runs `def` endpoints in a thread pool so a slow query can't stall the
+server; an `async def` that blocks would freeze every request.
+
+**An app factory, `create_app(settings, clock)`.** Tests build an app with their
+own settings and a clock frozen at 10 am on Dec 8, so "today" is predictable.
+Production uses the defaults. This is dependency injection without a framework.
+
+**Read-only by design.** No endpoint writes. Data only enters through the sync
+command on your own machine, which keeps the public demo safe to leave open.
+
+**Follow-up state is filtered in Python, not SQL.** It depends on today's date
+in your timezone, which SQLite doesn't know about. At a few thousand rows, filtering
+in Python is instant; with millions I'd store the follow-up date as a column.
+
+### Two modes, and what keeps them apart
+
+- **Demo mode** builds a throwaway database in a temporary file, never at
+  `DATABASE_PATH`, and rebuilds it when the date changes so "replies today" stays
+  true on a server that runs for weeks. A test checks the real database file is
+  never created in demo mode.
+- **Gmail mode** adds Starlette's `TrustedHostMiddleware`: any request not
+  addressed to `localhost`/`127.0.0.1` gets a 400. If the server were accidentally
+  started on `0.0.0.0` or behind a tunnel, real data still wouldn't be served.
+
+### Security headers
+
+Every page gets a `Content-Security-Policy` that only allows this site's own
+scripts and styles. The front end already never inserts text as HTML, so this is
+a second layer: even if an XSS bug slipped in, an injected inline script would be
+blocked. `/docs` is exempt because Swagger UI loads from a CDN.
+`X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer` are cheap
+extras.
+
+### A bug worth remembering
+
+The first version defined the `Conn` dependency type inside `create_app`. With
+`from __future__ import annotations`, FastAPI resolves type hints by name in the
+module's global scope, couldn't find `Conn`, and silently treated `conn` as a
+required query parameter: every endpoint returned 422. The API tests caught it
+immediately, and the fix (module-level dependency reading from `app.state`) is the
+idiomatic FastAPI pattern anyway.
