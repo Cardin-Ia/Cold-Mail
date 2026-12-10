@@ -21,7 +21,7 @@ const DEFAULT_SETTINGS = { query: "in:sent", followUpDays: DEFAULT_FOLLOW_UP_DAY
 const AUTH_MESSAGES = {
   ok: "Signed in. Reading your sent mail…",
   cancelled: "Sign-in cancelled.",
-  wrong_account: "That Google account isn't the one this app is set up for. Sign in with your own.",
+  wrong_account: "That Google account isn't allowed to use this app. Ask whoever set it up to add it.",
   expired: "Sign-in took too long or was opened twice. Try again.",
   failed: "Sign-in didn't work. Try again.",
 };

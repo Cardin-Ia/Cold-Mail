@@ -484,9 +484,11 @@ call and returns an access token. Someone who took over the server could misuse
 tokens that pass through it. That's the honest cost of not signing in hourly. It's
 limited by:
 
-- **One allowed account.** After sign-in, the server checks the Gmail profile
-  against `PHONE_ALLOWED_EMAIL` and revokes the token of anyone else. A stranger
-  who finds the URL gets nothing.
+- **An allowlist of accounts.** After sign-in, the server checks the Gmail
+  profile against `PHONE_ALLOWED_EMAIL` (comma-separated, for a few friends) and
+  revokes the token of anyone else. A stranger who finds the URL gets nothing.
+  Friends don't share anything: each cookie, and each phone's data, belongs to
+  one person.
 - **Read-only, checked.** It refuses (and revokes) a sign-in whose granted scopes
   are anything other than exactly `gmail.readonly`.
 - **CSRF.** Sign-in carries a random `state` value, checked against a short-lived

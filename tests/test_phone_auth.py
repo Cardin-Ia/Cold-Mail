@@ -163,6 +163,28 @@ def test_logout_revokes_the_token_and_deletes_the_cookie(client, google):
     assert client.post("/auth/token").status_code == 401
 
 
+def test_several_people_can_each_sign_in_on_their_own_phone(google):
+    app = create_app(
+        settings(phone_allowed_email=" Me@Student.example, friend@example.com "), google=google
+    )
+    with TestClient(app, base_url=ORIGIN, follow_redirects=False) as friends_phone:
+        start = urlsplit(friends_phone.get("/auth/start").headers["location"])
+        assert "login_hint" not in parse_qs(start.query)  # whose phone is this? unknown
+        google.account = "friend@example.com"
+        assert sign_in(friends_phone).headers["location"] == "/my/?auth=ok"
+        google.account = "stranger@example.com"
+        assert sign_in(friends_phone).headers["location"] == "/my/?auth=wrong_account"
+
+
+def test_allowed_emails_are_checked():
+    assert settings(phone_allowed_email="A@x.com, b@y.com").phone_allowed_emails == {
+        "a@x.com",
+        "b@y.com",
+    }
+    with pytest.raises(ValueError):
+        settings(phone_allowed_email="me@x.com, not an email")
+
+
 @pytest.mark.parametrize(
     "value", ["http://tracker.example", "https://tracker.example/app", "tracker.example"]
 )

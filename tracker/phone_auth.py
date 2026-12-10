@@ -128,7 +128,7 @@ def make_router(settings: Settings, google: Google | None = None) -> APIRouter:
     """The /auth endpoints. They answer 404 until the PHONE_* settings are filled in."""
     router = APIRouter(prefix="/auth", include_in_schema=False)
     redirect_uri = f"{settings.public_url}/auth/callback"
-    allowed_email = settings.phone_allowed_email
+    allowed = settings.phone_allowed_emails
 
     def client() -> Google:
         if not settings.phone_enabled:
@@ -166,9 +166,10 @@ def make_router(settings: Settings, google: Google | None = None) -> APIRouter:
                 "scope": SCOPE,
                 "access_type": "offline",  # ask for a refresh token
                 "prompt": "consent",  # Google only sends one on the consent screen
-                "login_hint": allowed_email,
                 "state": state,
             }
+            # With one allowed account, Google can preselect it.
+            | ({"login_hint": next(iter(allowed))} if len(allowed) == 1 else {})
         )
         response = RedirectResponse(f"{AUTH_URL}?{query}", status_code=303)
         # Lax, not Strict: it must come back on the redirect from accounts.google.com.
@@ -196,13 +197,13 @@ def make_router(settings: Settings, google: Google | None = None) -> APIRouter:
             email = google.profile_email(tokens["access_token"]).lower()
         except (GoogleError, KeyError):
             email = ""
-        if not refresh_token or granted != {SCOPE} or email != allowed_email:
+        if not refresh_token or granted != {SCOPE} or email not in allowed:
             # Someone else's account, or more access than read-only: undo it.
             for token in (refresh_token, tokens.get("access_token", "")):
                 if token:
                     with contextlib.suppress(GoogleError):
                         google.revoke(token)
-            return back_to_app("wrong_account" if email and email != allowed_email else "failed")
+            return back_to_app("wrong_account" if email and email not in allowed else "failed")
 
         response = back_to_app("ok")
         response.delete_cookie(STATE_COOKIE, path=COOKIE_PATH)

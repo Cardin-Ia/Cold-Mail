@@ -170,7 +170,7 @@ A second home-screen app, at `/my/` on the deployed site, reads your Gmail
 **directly from the phone** and keeps your emails **only on the phone**. No laptop
 needs to be on. The server's only job is signing you in: it holds the OAuth
 secret, and it keeps your sign-in in a cookie so you aren't asked every hour. Your
-mail never passes through it, and it refuses every Google account except yours.
+mail never passes through it, and it refuses every Google account you haven't listed.
 
 <img src="docs/screenshots/phone-app.png" width="300"
      alt="The phone app: sync status, replies today, follow-ups due and overdue, and the email table">
@@ -195,7 +195,7 @@ mail never passes through it, and it refuses every Google account except yours.
    |---|---|
    | `PHONE_CLIENT_ID` | the client ID |
    | `PHONE_CLIENT_SECRET` | the client secret |
-   | `PHONE_ALLOWED_EMAIL` | your Gmail address |
+   | `PHONE_ALLOWED_EMAIL` | your Gmail address (add friends' addresses after a comma) |
 
    Saving redeploys the service. (`PUBLIC_URL` is already set in `render.yaml`.)
 4. On your iPhone, open <https://cold-email-tracker-demo.onrender.com/my/> in
@@ -224,6 +224,13 @@ and the follow-up delay.
 - **Sign out or delete** in Settings. Deleting removes everything the app saved
   on the phone; Gmail isn't changed. You can also remove access at
   [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
+
+**Sharing it with a friend.** Add their address as a **test user** on the OAuth
+consent screen, then to `PHONE_ALLOWED_EMAIL` in Render, separated by a comma
+(`you@gmail.com,friend@gmail.com`). They open `/my/` on their own iPhone and sign
+in with their account. Each person's mail is read by and stored on their own
+phone only; nobody can see anyone else's. They are trusting your server with
+their sign-in, though, so share it only with people who trust you.
 
 Why this design, and what the server can and can't see:
 [design notes, section 12](docs/DESIGN.md#12-a-phone-app-with-real-gmail).

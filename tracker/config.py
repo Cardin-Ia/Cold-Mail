@@ -46,8 +46,9 @@ class Settings(BaseSettings):
     allowed_hosts: str = ""
 
     # The phone app (/my/): Gmail read from the phone itself. Its sign-in helper
-    # (tracker/phone_auth.py) needs a "Web application" OAuth client and the one
-    # address allowed to sign in. Leave empty to switch it off. See the README.
+    # (tracker/phone_auth.py) needs a "Web application" OAuth client and the Gmail
+    # addresses allowed to sign in, comma-separated. Leave empty to switch it off.
+    # See the README.
     public_url: str = ""  # where the app is served, e.g. https://my-app.onrender.com
     phone_client_id: str = ""
     phone_client_secret: SecretStr = SecretStr("")
@@ -91,8 +92,12 @@ class Settings(BaseSettings):
 
     @field_validator("phone_allowed_email")
     @classmethod
-    def _lowercase_email(cls, value: str) -> str:
-        return value.strip().lower()
+    def _email_list(cls, value: str) -> str:
+        emails = [email.strip().lower() for email in value.split(",") if email.strip()]
+        for email in emails:
+            if email.count("@") != 1 or " " in email:
+                raise ValueError(f"{email!r} isn't an email address")
+        return ",".join(emails)
 
     @property
     def phone_enabled(self) -> bool:
@@ -100,8 +105,12 @@ class Settings(BaseSettings):
             self.public_url
             and self.phone_client_id
             and self.phone_client_secret.get_secret_value()
-            and "@" in self.phone_allowed_email
+            and self.phone_allowed_emails
         )
+
+    @property
+    def phone_allowed_emails(self) -> frozenset[str]:
+        return frozenset(email for email in self.phone_allowed_email.split(",") if email)
 
     @property
     def extra_hosts(self) -> list[str]:
