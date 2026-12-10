@@ -441,6 +441,8 @@ function wireUp() {
   $("clear-follow-up").addEventListener("click", () => update({ followUp: "" }));
   $("refresh").addEventListener("click", () => refresh({ force: true }).catch(showError));
   window.refreshPage = (options) => refresh(options).catch(showError);
+  // Redraw from the data already loaded (the phone app's filters), without syncing.
+  window.reloadPage = () => loadSummary().then(loadEmails).catch(showError);
 
   // Fresh data whenever the app comes back to the screen (switching apps, unlocking
   // the phone), and every few minutes while it's visible.

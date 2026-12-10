@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { Status } from "../../tracker/static/phone/rules.js";
-import { Dataset, localApi, searchTerms } from "../../tracker/static/phone/store.js";
+import { Dataset, localApi, searchTerms, topicTerms } from "../../tracker/static/phone/store.js";
 import { decodeHeaderValue, getAddresses, sync } from "../../tracker/static/phone/sync.js";
 
 const ME = "alex@student.example";
@@ -158,4 +158,36 @@ test("search: any words, in any order, anywhere in the conversation", async () =
 test("search terms", () => {
   assert.deepEqual(searchTerms('  Data   "summer  roles" -x "unclosed phrase'), ["data", "summer roles", "-x", "unclosed phrase"]);
   assert.deepEqual(searchTerms('""'), []);
+});
+
+test("show emails that mention any of some words: what I wrote, not their replies", async () => {
+  const gmail = mailbox();
+  gmail.messages[0].payload.body.data = b64("Hi Jane, any summer internship openings?");
+  gmail.messages[1].payload.body.data = b64("Hi Bob, want to grab coffee?");
+  gmail.add({
+    id: "r2", thread: "t2", from: "bob@initech.example", to: ME, at: NOW - 3600_000,
+    headers: { "In-Reply-To": "<c2@x>" }, body: "Sure! Also, we have an internship.",
+  });
+  const store = new Dataset();
+  await run(gmail, store);
+  let topics = [];
+  const api = localApi(store, () => ({ ...options(), topics }));
+  const shown = async () => (await api.get("/api/emails")).emails.map((e) => e.contact_email);
+
+  assert.equal((await shown()).length, 2); // empty: everything
+  topics = topicTerms("internship");
+  assert.deepEqual(await shown(), ["jane@acme.example"]); // Bob's *reply* says it; he doesn't count
+  topics = topicTerms("internship, coffee");
+  assert.equal((await shown()).length, 2); // any of the words
+  topics = topicTerms("INITECH");
+  assert.deepEqual(await shown(), ["bob@initech.example"]); // who it went to counts
+  topics = topicTerms("research");
+  assert.deepEqual(await shown(), []);
+  const summary = await api.get("/api/summary");
+  assert.equal(summary.total, 0); // the summary follows the filter
+});
+
+test("topic words", () => {
+  assert.deepEqual(topicTerms("intern, co-op,research \"product manager\""), ["intern", "co-op", "research", "product manager"]);
+  assert.deepEqual(topicTerms(" , "), []);
 });

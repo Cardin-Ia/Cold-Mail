@@ -6,12 +6,14 @@ I send about ten cold internship emails a day from Gmail. This app shows them al
 in one place: who I emailed, whether they replied or the email bounced, and who
 I should follow up with today.
 
-It reads Gmail with **read-only** access, only on my own devices: my laptop, or
-straight from my iPhone. The public server only ever shows generated fake data.
+**Use it:** <https://cold-email-tracker-demo.onrender.com/my/>. It works in any browser: sign in with
+Google and see your own emails, with nothing to install. On an iPhone you can
+[add it to your Home Screen](#add-it-to-your-home-screen-iphone) like an app.
+It reads Gmail with **read-only** access, and your emails are stored only on your
+own device, never on the server. See [how to use it](#use-the-web-app).
 
-**Live demo:** <https://cold-email-tracker-demo.onrender.com> (fake data; the free server
-takes about a minute to wake up if nobody has visited for a while). It also
-[installs on an iPhone](#use-it-on-your-iphone) like an app.
+**Demo with fake data:** <https://cold-email-tracker-demo.onrender.com> (no sign-in; the free server
+takes about a minute to wake up if nobody has visited for a while).
 
 ![Dashboard with today's replies, follow-ups due, overdue follow-ups and the email table](docs/screenshots/dashboard.png)
 
@@ -24,15 +26,15 @@ takes about a minute to wake up if nobody has visited for a while). It also
   filters the table.
 - **Click any email to read the conversation:** the email you sent, their reply,
   your follow-ups, auto-replies and bounce notices, with quoted text folded away.
-- **Filters and search:** status tabs plus a search box over company, name,
-  address and subject. Filters stay in the URL, so a view can be bookmarked.
+- **Filters and search:** status tabs, a "show emails that mention" box that
+  narrows everything to the topics you choose, and a search across names,
+  subjects and the conversations themselves.
 - **Smart status detection:** out-of-office auto-replies don't count as replies,
   your own follow-ups don't either, and bounces are caught even when Gmail files
   them outside the original thread.
-- **Installs on your phone** from Safari, with no App Store. It always runs the
-  newest version, and the data refreshes whenever you open it. A
-  [phone-only version](#your-real-gmail-on-your-iphone) reads your Gmail without
-  a laptop, keeping your emails on the phone.
+- **A web app for any browser,** phone or computer: sign in with Google and go.
+  On an iPhone it can be added to the Home Screen and opens like an app, with no
+  App Store. It always runs the newest version and checks Gmail whenever you open it.
 - **Command line:** `python -m tracker sync` pulls new data from Gmail and prints
   the daily summary in the terminal. `sync --every 30` keeps it current.
 
@@ -62,25 +64,122 @@ flowchart LR
     Demo["Demo mode:<br/>generated fake data"] -.->|instead of your data| API
 ```
 
+There are two ways to run it, sharing the same page and the same rules.
+
+**On a laptop** (above):
+
 - **Sync** (a command, not a web page) is the only code that talks to Gmail. It
   finds the emails you sent that start a new conversation, then re-checks only the
   threads that received new mail since the last run.
-- **The web app** is read-only and never imports any Gmail code. In demo mode it
+- **The server** is read-only and never imports any Gmail code. In demo mode it
   serves a throwaway database of fake companies on `.example` addresses, which can
   never reach a real inbox.
-- **The phone app** (`/my/`) runs the same rules and sync, ported to JavaScript,
-  in the phone's browser. It reads Gmail directly and stores the results in the
-  phone's own storage (IndexedDB). The server only signs it in:
+
+**As the hosted web app** (`/my/`, below): the same rules and sync, ported to
+JavaScript, run in your browser. It reads Gmail directly and stores the results in
+the browser's own storage (IndexedDB) on your device. The server only signs you in:
 
 ```mermaid
 flowchart LR
-    subgraph phone["Your iPhone only"]
-        App["Home Screen app<br/>sync + rules in JavaScript"] -->|saves| IDB[("IndexedDB")]
+    subgraph phone["Your device only"]
+        App["Web app in your browser<br/>sync + rules in JavaScript"] -->|saves| IDB[("IndexedDB")]
     end
     App -->|"read-only requests, 1-hour token"| Gmail[("Gmail API")]
-    App -->|"cookie → 1-hour token"| Auth["Server: /auth/token<br/>sign-in only, one account"]
+    App -->|"cookie → 1-hour token"| Auth["Server: /auth/token<br/>sign-in only"]
     Auth -->|refresh| Google["Google sign-in"]
 ```
+
+## Use the web app
+
+### In any browser
+
+1. Open **<https://cold-email-tracker-demo.onrender.com/my/>** on your phone or computer, in any browser.
+2. Tap **Sign in with Google** and pick your Gmail account.
+3. Google warns that it hasn't verified the app. Tap **Advanced**, then **Go to
+   cold-email-tracker-demo.onrender.com**, and allow **read-only** access.
+
+The first sync reads the emails you sent in the last 60 days. After that, every
+time you open the app it checks Gmail for new emails and replies. Your emails are
+read by your own browser, straight from Google, and saved **only on your device**.
+The server just signs you in and never sees them ([privacy](tracker/static/privacy.html),
+[terms](tracker/static/terms.html)).
+
+<img src="docs/screenshots/phone-app.png" width="300"
+     alt="The web app on an iPhone: sync status, replies today, follow-ups due and overdue, and the email table">
+
+### Add it to your Home Screen (iPhone)
+
+It then opens full screen from its own icon, like an app, with no App Store.
+
+1. Open <https://cold-email-tracker-demo.onrender.com/my/> in **Safari**.
+2. Tap **Share** (the square with the arrow), then **Add to Home Screen**.
+3. Leave **Open as Web App** on, tap **Add**, then open it from the Home Screen
+   and sign in there. A Home Screen app keeps its own storage, separate from Safari,
+   so it needs its own sign-in.
+
+On Android or a computer, Chrome and Edge offer **Install app** in the menu
+instead. Every update to the code reaches the app the next time it opens.
+
+### Choose which emails to see
+
+- **Show emails that mention** (at the top) narrows the whole app, summary
+  included, to the emails that mention **any** of the words you type, like
+  `internship, research, co-op`. It looks at the subject, who you wrote to and
+  what you wrote. Leave it empty to see every email you sent. It works
+  instantly, with no Gmail search syntax.
+- **Search** (above the table) finds emails with **all** of the words you type,
+  in any order, anywhere in the conversation, their replies included. Put words
+  in quotes to match a phrase.
+- **Settings** sets the follow-up delay (7 days by default), signs you out, or
+  deletes everything the app saved on your device. You can also remove its access
+  at [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
+
+### Good to know
+
+- **The first open after a quiet while is slow.** Render's free server sleeps
+  after 15 idle minutes. Your saved emails appear at once; the Gmail check waits
+  about a minute for the server to wake up.
+- **Google's limits for an unverified app:** everyone sees the warning above, and
+  at most 100 people can ever sign in. Removing both takes Google's verification,
+  which for Gmail access includes a paid yearly security assessment.
+
+### Try the demo first (fake data)
+
+<https://cold-email-tracker-demo.onrender.com> shows the same app filled with generated fake companies, with no sign-in.
+
+## Hosting your own copy
+
+The web app above runs from this repo on Render. To run your own copy (about 10
+minutes, once):
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project,
+   enable the **Gmail API**, and set up the **OAuth consent screen** (Google Auth
+   Platform). Add your home page (`/my/`), privacy (`/privacy.html`) and terms
+   (`/terms.html`) links, and your site under **Authorized domains**.
+2. Under **Clients**, create an OAuth client of type **Web application**, with this
+   **Authorized redirect URI** (your own site's address):
+
+   ```
+   https://cold-email-tracker-demo.onrender.com/auth/callback
+   ```
+
+3. In the [Render dashboard](https://dashboard.render.com), deploy this repo (see
+   [Deploying](#deploying)), then add under the service's **Environment**:
+
+   | Key | Value |
+   |---|---|
+   | `PUBLIC_URL` | your site's address, like `https://cold-email-tracker-demo.onrender.com` |
+   | `PHONE_CLIENT_ID` | the client ID |
+   | `PHONE_CLIENT_SECRET` | the client secret |
+   | `PHONE_ALLOWED_EMAIL` | who may sign in: your Gmail address, several separated by commas, or `*` for anyone |
+
+4. Who can sign in also depends on Google: while the project is in **Testing**,
+   only the **test users** you list can, and they must sign in again every 7 days.
+   To let anyone in, set `PHONE_ALLOWED_EMAIL` to `*` and click **Audience →
+   Publish app**.
+
+Why this design, and what the server can and can't see:
+[design notes, section 12](docs/DESIGN.md#12-a-phone-app-with-real-gmail).
 
 ## Quick start (demo data, no Google account needed)
 
@@ -97,7 +196,7 @@ python -m tracker serve
 
 Open <http://localhost:8000>. Interactive API docs are at <http://localhost:8000/docs>.
 
-## Using it with your Gmail
+## Running it on your laptop instead
 
 ### 1. Create a Google OAuth client (once, about 5 minutes)
 
@@ -150,108 +249,9 @@ mail since the previous one. To keep it current while your laptop is on, use
 > which isn't worth it for a personal tool. When the token expires, `sync` opens
 > the browser so you can sign in again (`sync --every` prints a reminder instead).
 
-## Use it on your iPhone
+## The laptop version on your phone, with Tailscale
 
-It's an installable web app, so there's no App Store and nothing to rebuild. Each
-launch loads the newest version, and the data refreshes whenever you open it.
-
-### The demo, in 30 seconds
-
-1. On your iPhone, open <https://cold-email-tracker-demo.onrender.com> in Safari.
-2. Tap **Share** (the square with the arrow), then **Add to Home Screen**.
-3. Leave **Open as Web App** on and tap **Add**.
-
-It opens full screen from its own icon. Every push to `main` that passes the
-tests is deployed automatically, and the app picks it up the next time it opens.
-
-### Your real Gmail on your iPhone
-
-A second home-screen app, at `/my/` on the deployed site, reads your Gmail
-**directly from the phone** and keeps your emails **only on the phone**. No laptop
-needs to be on. The server's only job is signing you in: it holds the OAuth
-secret, and it keeps your sign-in in a cookie so you aren't asked every hour. Your
-mail never passes through it, and it refuses every Google account you haven't listed.
-
-<img src="docs/screenshots/phone-app.png" width="300"
-     alt="The phone app: sync status, replies today, follow-ups due and overdue, and the email table">
-
-**One-time setup (about 10 minutes):**
-
-1. In [Google Cloud Console](https://console.cloud.google.com/), use the same project
-   as for the laptop version (or create one), with the **Gmail API** enabled and
-   yourself added as a test user on the **OAuth consent screen**.
-2. Go to **APIs & Services → Credentials → Create credentials → OAuth client ID**.
-   Choose **Web application**, and under **Authorized redirect URIs** add:
-
-   ```
-   https://cold-email-tracker-demo.onrender.com/auth/callback
-   ```
-
-   Copy the client ID and secret.
-3. In the [Render dashboard](https://dashboard.render.com), open the
-   `cold-email-tracker-demo` service → **Environment**, and add:
-
-   | Key | Value |
-   |---|---|
-   | `PHONE_CLIENT_ID` | the client ID |
-   | `PHONE_CLIENT_SECRET` | the client secret |
-   | `PHONE_ALLOWED_EMAIL` | your Gmail address (add friends' addresses after a comma) |
-
-   Saving redeploys the service. (`PUBLIC_URL` is already set in `render.yaml`.)
-4. On your iPhone, open <https://cold-email-tracker-demo.onrender.com/my/> in
-   Safari and **add it to the Home Screen first** (Share → Add to Home Screen).
-   A Home Screen app has its own storage, separate from Safari, so sign in from
-   inside it.
-5. Open **My Emails** from the Home Screen and tap **Sign in with Google**. Google
-   will say the app isn't verified, because it's your own; continue, and allow
-   read-only access.
-
-The first sync reads the last 60 days of sent mail. After that, each time you
-open the app it checks Gmail for new emails and replies. **Settings** in the app
-changes which sent emails count (a Gmail search, like `in:sent subject:internship`)
-and the follow-up delay.
-
-**Good to know:**
-
-- **Signing in again.** While your Google project is in *Testing*, Google ends
-  every sign-in after 7 days, so about once a week the app shows **Sign in with
-  Google** again. Your saved emails stay on screen meanwhile. Publishing the
-  project (**OAuth consent screen → Publish app**) removes that limit for an
-  app only you use, but Google shows an "unverified app" warning on each sign-in.
-- **The first open after a quiet while is slow.** Render's free server sleeps
-  after 15 idle minutes. Your saved emails appear at once; the Gmail check waits
-  about a minute for the server to wake up.
-- **Sign out or delete** in Settings. Deleting removes everything the app saved
-  on the phone; Gmail isn't changed. You can also remove access at
-  [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
-
-**Sharing it with a friend.** Add their address as a **test user** on the OAuth
-consent screen, then to `PHONE_ALLOWED_EMAIL` in Render, separated by a comma
-(`you@gmail.com,friend@gmail.com`). They open `/my/` on their own iPhone and sign
-in with their account. Each person's mail is read by and stored on their own
-phone only; nobody can see anyone else's. They are trusting your server with
-their sign-in, though, so share it only with people who trust you.
-
-**Opening it to anyone.** Set `PHONE_ALLOWED_EMAIL` to `*`, and in Google Cloud
-publish the app (**Audience → Publish app**). Then anyone can open `/my/` and sign
-in with their own Gmail, with nothing to install or set up. Google's limits for an
-app it hasn't verified: everyone sees an "unverified app" warning, and at most 100
-people can ever sign in. Removing both takes Google's verification, which for
-Gmail access includes a paid yearly security assessment. Each person's mail still
-stays on their own device; [privacy.html](tracker/static/privacy.html) explains this
-to them.
-
-**Searching.** The search box matches any words, in any order, anywhere in the
-conversation: names, subjects, what you wrote and what they replied. Put words in
-quotes to match a phrase. To choose which sent emails are tracked at all, use a
-Gmail search in **Settings**, like `in:sent (internship OR "research position")`.
-
-Why this design, and what the server can and can't see:
-[design notes, section 12](docs/DESIGN.md#12-a-phone-app-with-real-gmail).
-
-### Your real data from your laptop, with Tailscale
-
-The alternative to the phone app above: the phone shows the laptop version.
+If you run the laptop version (above) instead of the web app, your phone can show it too.
 
 Real data stays on your laptop, and the server only answers `localhost`.
 [Tailscale](https://tailscale.com) (free for personal use) is a private network
@@ -310,8 +310,8 @@ day 8. Replied and bounced emails need no follow-up.
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                              # 207 tests, about two seconds
-node --test tests/js/*.test.mjs     # 22 tests for the phone app's JavaScript
+pytest                              # 209 tests, about two seconds
+node --test tests/js/*.test.mjs     # 24 tests for the web app's JavaScript
 ruff check . && ruff format --check .
 ```
 
@@ -319,23 +319,23 @@ The tests cover every status rule and its edge cases (auto-replies, drafts,
 same-subject threads, bounces outside the thread), the day 6/7/8 boundaries,
 timezones and daylight saving, the database constraints, the API, turning MIME
 and HTML email bodies into text, the Gmail sync against a fake mailbox, and the
-phone app's sign-in against a fake Google. The phone app's JavaScript copy of the
+web app's sign-in against a fake Google. The web app's JavaScript copy of the
 rules and the sync has its own tests, mirroring the Python ones. No network or
 Google account is needed. GitHub Actions runs them on Python 3.11 and 3.13 and on
 Node for every push.
 
-## Deploying the demo
+## Deploying
 
 The repo includes a [Render](https://render.com) Blueprint ([`render.yaml`](render.yaml))
-that deploys the demo on Render's free tier:
+that deploys the demo and the web app on Render's free tier:
 
 1. Sign in to Render with GitHub.
 2. Click **New → Blueprint**, pick this repository and click **Apply**.
 
 The service runs with `APP_MODE=demo` and installs only `requirements.txt` (no
-Google libraries). Its only secrets are the phone app's sign-in settings, which
-you add in Render's dashboard if you want the phone app; without them, `/auth/...`
-is switched off. Each commit deploys after the tests pass.
+Google libraries). Its only secrets are the web app's sign-in settings, which you
+add in Render's dashboard ([Hosting your own copy](#hosting-your-own-copy)); without
+them, sign-in is switched off and only the demo works. Each commit deploys after the tests pass.
 Free instances sleep after 15 idle minutes, so the first visit after a while
 takes about a minute.
 
@@ -344,8 +344,8 @@ takes about a minute.
 The full reasoning, with the trade-offs, is in [docs/DESIGN.md](docs/DESIGN.md). In short:
 
 - **The public server never sees an email.** On the laptop, only the sync command
-  reads Gmail. In the phone app, the phone reads Gmail itself and stores the
-  results on the phone; the server only handles sign-in, for one allowed account.
+  reads Gmail. In the web app, your browser reads Gmail itself and stores the
+  results on your device; the server only handles sign-in.
   That's what makes it safe to deploy the same code publicly.
 - **Least privilege:** the `gmail.readonly` scope. Message text is downloaded only
   for threads that one of your cold emails started, and stays in a local file.
@@ -376,14 +376,14 @@ tracker/
   gmail.py       OAuth and the read-only Gmail client (the only Google import)
   db.py          every SQL query; schema.sql has the tables
   main.py        FastAPI app: JSON API + static front end
-  phone_auth.py  sign-in helper for the phone app: Google OAuth, one allowed account
+  phone_auth.py  sign-in helper for the web app: Google OAuth, who may sign in
   demo.py        fake sample data generated relative to today
   companies.py   jane@jobs.acme.com → "Acme"
   config.py      typed settings from .env
   static/        index.html, app.js, styles.css, the web app manifest and icons
-    my/          the phone app's page and manifest (same app.js)
-    phone/       the phone app: Gmail client, sync and rules in JavaScript, IndexedDB
-tests/           one test file per module, plus a fake Gmail; js/ for the phone app
+    my/          the web app's page and manifest (same app.js); privacy and terms pages
+    phone/       the web app: Gmail client, sync and rules in JavaScript, IndexedDB
+tests/           one test file per module, plus a fake Gmail; js/ for the web app
 docs/            DESIGN.md and screenshots
 ```
 

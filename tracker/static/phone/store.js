@@ -84,8 +84,18 @@ export function searchTerms(query) {
 const iso = (ms) => (ms === null ? null : new Date(ms).toISOString().replace(".000Z", "Z"));
 
 /**
+ * The words of a "Show emails that mention" box: separated by spaces or commas,
+ * "quoted words" kept together. An email shows if it mentions any of them.
+ */
+export function topicTerms(text) {
+  return searchTerms(text.replaceAll(",", " "));
+}
+
+/**
  * The server's JSON API, answered from a Dataset. `options()` gives the current
- * { timeZone, followUpDays, now } so settings changes apply right away.
+ * { timeZone, followUpDays, now, topics } so settings changes apply right away.
+ * `topics` (from topicTerms) limits everything, summary included, to the emails
+ * that mention any of them.
  */
 export function localApi(dataset, options) {
   function emailOut(email, today, opts) {
@@ -126,15 +136,38 @@ export function localApi(dataset, options) {
     return terms.every((term) => text.includes(term));
   }
 
+  // What *you* wrote: the email's subject, who it went to, your email and follow-ups.
+  // Topics match on this, not on replies, so a reply mentioning "internship"
+  // doesn't pull an unrelated email in.
+  const topicCache = new WeakMap();
+  function topicText(email) {
+    const messages = dataset.messages[email.id] || [];
+    const cached = topicCache.get(email);
+    if (cached && cached.messages === messages && cached.count === messages.length) return cached.text;
+    const mine = messages.filter((m) => m.kind === "sent" || m.kind === "follow_up");
+    const text = [
+      email.company, email.contactEmail, email.contactName || "", email.subject, ...mine.map((m) => m.body),
+    ].join("\n").toLowerCase();
+    topicCache.set(email, { messages, count: messages.length, text });
+    return text;
+  }
+
+  function inScope(email, topics) {
+    if (!topics?.length) return true;
+    const text = topicText(email);
+    return topics.some((topic) => text.includes(topic));
+  }
+
   return {
     async get(url) {
       const opts = options();
       const today = localDate(opts.now, opts.timeZone);
       const { pathname, searchParams } = new URL(url, "https://phone.invalid");
-      const newestFirst = [...dataset.emails].sort((a, b) => b.sentAt - a.sentAt || b.id - a.id);
+      const emails = dataset.emails.filter((e) => inScope(e, opts.topics));
+      const newestFirst = [...emails].sort((a, b) => b.sentAt - a.sentAt || b.id - a.id);
 
       if (pathname === "/api/summary") {
-        const s = dailySummary(dataset.emails, today, opts.timeZone, opts.followUpDays);
+        const s = dailySummary(emails, today, opts.timeZone, opts.followUpDays);
         const out = (list) => list.map((e) => emailOut(e, today, opts));
         return {
           today, mode: "phone", timezone: opts.timeZone, follow_up_days: opts.followUpDays,

@@ -12,12 +12,16 @@
 // window.phoneApp.api instead of fetch("/api/..."), and phoneApp.sync() on refresh.
 
 import { DEFAULT_FOLLOW_UP_DAYS } from "./rules.js";
-import { Dataset, load, localApi, remove, save } from "./store.js";
+import { Dataset, load, localApi, remove, save, topicTerms } from "./store.js";
 import { HEADERS, sync } from "./sync.js";
 
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 const MIN_SYNC_GAP_MS = 2 * 60_000; // opening the app twice in a minute doesn't sync twice
-const DEFAULT_SETTINGS = { query: "in:sent", followUpDays: DEFAULT_FOLLOW_UP_DAYS, lookbackDays: 60 };
+// Every email you sent that starts a conversation is imported; the "Show emails
+// that mention" box then filters on the phone, instantly, without re-reading Gmail.
+const GMAIL_QUERY = "in:sent";
+const DEFAULT_SETTINGS = { topics: "", followUpDays: DEFAULT_FOLLOW_UP_DAYS, lookbackDays: 60 };
+const TOPIC_DELAY_MS = 300;
 const AUTH_MESSAGES = {
   ok: "Signed in. Reading your sent mail…",
   cancelled: "Sign-in cancelled.",
@@ -106,7 +110,13 @@ let running = null; // the sync in progress, if any
 const ready = (async () => {
   try {
     Object.assign(dataset, new Dataset((await load("dataset")) || {}));
-    settings = { ...DEFAULT_SETTINGS, ...((await load("settings")) || {}) };
+    const saved = (await load("settings")) || {};
+    if ("query" in saved) {
+      // Older versions imported only what a Gmail search matched: read everything again.
+      if (saved.query !== GMAIL_QUERY) dataset.lastSync = null;
+      delete saved.query;
+    }
+    settings = { ...DEFAULT_SETTINGS, ...saved };
   } catch (error) {
     // e.g. storage turned off: still usable, nothing is kept between visits
     console.error(error);
@@ -114,7 +124,12 @@ const ready = (async () => {
   }
 })();
 
-const api = localApi(dataset, () => ({ timeZone, followUpDays: settings.followUpDays, now: Date.now() }));
+const api = localApi(dataset, () => ({
+  timeZone,
+  followUpDays: settings.followUpDays,
+  now: Date.now(),
+  topics: topicTerms(settings.topics),
+}));
 
 // --- The phone bar: sign-in, sync progress, settings --------------------------------
 
@@ -149,7 +164,7 @@ async function syncWithGmail({ force = false } = {}) {
   running = (async () => {
     try {
       const report = await sync(gmailApi, dataset, {
-        query: settings.query,
+        query: GMAIL_QUERY,
         lookbackDays: settings.lookbackDays,
         now: Date.now(),
         onProgress: showStatus,
@@ -165,7 +180,7 @@ async function syncWithGmail({ force = false } = {}) {
           : "Sign in with Google to read your sent emails.");
       } else if (error instanceof NotSetUp) {
         $("sign-in").hidden = true; // it can't work yet
-        showStatus("Gmail sign-in isn't set up on this server yet. See \"Your real Gmail on your iPhone\" in the README.");
+        showStatus("Gmail sign-in isn't set up on this server yet. See \"Hosting your own copy\" in the README.");
       } else {
         console.error(error);
         showStatus(`Couldn't reach Gmail (${error.message}). Showing what's saved on this phone.`);
@@ -195,20 +210,30 @@ async function deleteLocalData() {
 }
 
 function fillSettingsForm() {
-  $("setting-query").value = settings.query;
+  $("topics").value = settings.topics;
   $("setting-days").value = settings.followUpDays;
 }
 
 async function saveSettings(event) {
   event.preventDefault();
-  const query = $("setting-query").value.trim() || DEFAULT_SETTINGS.query;
   const followUpDays = Number($("setting-days").value) || DEFAULT_SETTINGS.followUpDays;
-  const queryChanged = query !== settings.query;
-  settings = { ...settings, query, followUpDays };
+  settings = { ...settings, followUpDays };
   await save("settings", settings).catch(console.error);
-  if (queryChanged) dataset.lastSync = null; // look back over the full period with the new query
   $("settings").open = false;
-  window.refreshPage?.({ force: queryChanged });
+  window.refreshPage?.();
+}
+
+/** The "Show emails that mention" box: saved, and applied as you type. */
+function wireUpTopics() {
+  let timer;
+  $("topics").addEventListener("input", (event) => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      settings = { ...settings, topics: event.target.value };
+      await save("settings", settings).catch(console.error);
+      window.reloadPage?.();
+    }, TOPIC_DELAY_MS);
+  });
 }
 
 function wireUpPhoneBar() {
@@ -224,6 +249,7 @@ function wireUpPhoneBar() {
   $("sign-out").addEventListener("click", () => signOut());
   $("delete-data").addEventListener("click", () => deleteLocalData());
   $("settings-form").addEventListener("submit", (event) => saveSettings(event));
+  wireUpTopics();
   ready.then(fillSettingsForm);
 }
 

@@ -149,8 +149,20 @@ a { color: var(--accent); }
 }
 
 .settings-danger { display: flex; flex-wrap: wrap; gap: 16px; }
-.settings-help { margin: -4px 0 0; color: var(--muted); font-size: 13px; }
-.settings-help code { font-size: 12px; overflow-wrap: anywhere; }
+.topics { flex: 1 1 100%; display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--border); }
+.topics-label { font-size: 14px; font-weight: 600; }
+.topics-help { color: var(--muted); font-size: 13px; }
+
+.topics input {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  font-size: 16px; /* under 16px, iPhone zooms in on focus */
+}
 .text-button.danger { color: var(--red); }
 
 /* --- Summary cards -------------------------------------------------------- */

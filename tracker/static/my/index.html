@@ -31,26 +31,24 @@
         <details id="settings" class="settings">
           <summary>Settings</summary>
           <form id="settings-form">
-            <label>Which sent emails to track (a Gmail search)
-              <input id="setting-query" type="text" maxlength="300" autocomplete="off"
-                     autocapitalize="off" spellcheck="false" aria-describedby="query-help">
-            </label>
-            <p id="query-help" class="settings-help">
-              <code>in:sent</code> tracks every email you sent that started a conversation.
-              Narrow it with any words, like <code>in:sent (internship OR "research position")</code>
-              or <code>in:sent subject:coffee -to:school.edu</code>.
-            </p>
             <label>Follow up after (days)
               <input id="setting-days" type="number" min="1" max="60" inputmode="numeric">
             </label>
             <button type="submit">Save</button>
             <div class="settings-danger">
               <button type="button" id="sign-out" class="text-button" hidden>Sign out of Gmail</button>
-              <button type="button" id="delete-data" class="text-button danger">Delete data on this phone</button>
+              <button type="button" id="delete-data" class="text-button danger">Delete data on this device</button>
             </div>
           </form>
         </details>
       </div>
+      <label class="topics">
+        <span class="topics-label">Show emails that mention</span>
+        <input id="topics" type="search" maxlength="300" autocomplete="off" autocapitalize="off"
+               placeholder="any words, like internship, research, co-op" aria-describedby="topics-help">
+        <span id="topics-help" class="topics-help">Any of these words, in the subject, who it went to,
+          or what you wrote. Leave empty to see every email you sent.</span>
+      </label>
     </div>
     <p id="today-line" class="muted">Loading…</p>
     <p class="muted sync-line">
@@ -101,7 +99,7 @@
         </button>
         <label class="search">
           <span class="visually-hidden">Search any words in your emails</span>
-          <input id="search" type="search" placeholder="Search any words: names, subjects, email text"
+          <input id="search" type="search" placeholder="Search names, subjects, email text"
                  autocomplete="off" maxlength="200">
         </label>
       </div>
