@@ -184,7 +184,17 @@ def test_pages_may_only_call_this_server_and_the_gmail_api(client):
 
 
 @pytest.mark.parametrize(
-    "path", ["/", "/app.js", "/styles.css", "/manifest.webmanifest", "/my/", "/phone/main.js"]
+    "path",
+    [
+        "/",
+        "/app.js",
+        "/styles.css",
+        "/manifest.webmanifest",
+        "/my/",
+        "/phone/main.js",
+        "/privacy.html",
+        "/terms.html",
+    ],
 )
 def test_page_files_are_revalidated_so_an_installed_app_gets_updates(client, path):
     response = client.get(path)
