@@ -232,6 +232,20 @@ in with their account. Each person's mail is read by and stored on their own
 phone only; nobody can see anyone else's. They are trusting your server with
 their sign-in, though, so share it only with people who trust you.
 
+**Opening it to anyone.** Set `PHONE_ALLOWED_EMAIL` to `*`, and in Google Cloud
+publish the app (**Audience → Publish app**). Then anyone can open `/my/` and sign
+in with their own Gmail, with nothing to install or set up. Google's limits for an
+app it hasn't verified: everyone sees an "unverified app" warning, and at most 100
+people can ever sign in. Removing both takes Google's verification, which for
+Gmail access includes a paid yearly security assessment. Each person's mail still
+stays on their own device; [privacy.html](tracker/static/privacy.html) explains this
+to them.
+
+**Searching.** The search box matches any words, in any order, anywhere in the
+conversation: names, subjects, what you wrote and what they replied. Put words in
+quotes to match a phrase. To choose which sent emails are tracked at all, use a
+Gmail search in **Settings**, like `in:sent (internship OR "research position")`.
+
 Why this design, and what the server can and can't see:
 [design notes, section 12](docs/DESIGN.md#12-a-phone-app-with-real-gmail).
 
@@ -296,8 +310,8 @@ day 8. Replied and bounced emails need no follow-up.
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                              # 202 tests, about two seconds
-node --test tests/js/*.test.mjs     # 20 tests for the phone app's JavaScript
+pytest                              # 207 tests, about two seconds
+node --test tests/js/*.test.mjs     # 22 tests for the phone app's JavaScript
 ruff check . && ruff format --check .
 ```
 

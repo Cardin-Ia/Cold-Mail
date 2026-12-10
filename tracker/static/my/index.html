@@ -31,10 +31,15 @@
         <details id="settings" class="settings">
           <summary>Settings</summary>
           <form id="settings-form">
-            <label>Gmail search for your cold emails
+            <label>Which sent emails to track (a Gmail search)
               <input id="setting-query" type="text" maxlength="300" autocomplete="off"
-                     autocapitalize="off" spellcheck="false">
+                     autocapitalize="off" spellcheck="false" aria-describedby="query-help">
             </label>
+            <p id="query-help" class="settings-help">
+              <code>in:sent</code> tracks every email you sent that started a conversation.
+              Narrow it with any words, like <code>in:sent (internship OR "research position")</code>
+              or <code>in:sent subject:coffee -to:school.edu</code>.
+            </p>
             <label>Follow up after (days)
               <input id="setting-days" type="number" min="1" max="60" inputmode="numeric">
             </label>
@@ -95,8 +100,8 @@
           <span id="follow-up-chip-text"></span> <span aria-hidden="true">×</span>
         </button>
         <label class="search">
-          <span class="visually-hidden">Search company, name, address or subject</span>
-          <input id="search" type="search" placeholder="Search company, name, address, subject"
+          <span class="visually-hidden">Search any words in your emails</span>
+          <input id="search" type="search" placeholder="Search any words: names, subjects, email text"
                  autocomplete="off" maxlength="200">
         </label>
       </div>
@@ -136,8 +141,8 @@
   </dialog>
 
   <footer class="muted">
-    Read-only. This phone reads Gmail directly and keeps your emails only on this phone;
-    the server just signs you in.
+    Read-only. Your device reads Gmail directly and keeps your emails only on this device;
+    the server just signs you in. <a href="/privacy.html">Privacy</a>
   </footer>
 </body>
 </html>

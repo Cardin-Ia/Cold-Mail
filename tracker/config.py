@@ -47,8 +47,8 @@ class Settings(BaseSettings):
 
     # The phone app (/my/): Gmail read from the phone itself. Its sign-in helper
     # (tracker/phone_auth.py) needs a "Web application" OAuth client and the Gmail
-    # addresses allowed to sign in, comma-separated. Leave empty to switch it off.
-    # See the README.
+    # addresses allowed to sign in, comma-separated, or * for any Google account.
+    # Leave empty to switch it off. See the README.
     public_url: str = ""  # where the app is served, e.g. https://my-app.onrender.com
     phone_client_id: str = ""
     phone_client_secret: SecretStr = SecretStr("")
@@ -94,6 +94,10 @@ class Settings(BaseSettings):
     @classmethod
     def _email_list(cls, value: str) -> str:
         emails = [email.strip().lower() for email in value.split(",") if email.strip()]
+        if "*" in emails:
+            if len(emails) > 1:
+                raise ValueError("use * on its own (anyone) or a list of addresses, not both")
+            return "*"
         for email in emails:
             if email.count("@") != 1 or " " in email:
                 raise ValueError(f"{email!r} isn't an email address")
@@ -105,12 +109,19 @@ class Settings(BaseSettings):
             self.public_url
             and self.phone_client_id
             and self.phone_client_secret.get_secret_value()
-            and self.phone_allowed_emails
+            and (self.phone_open_to_anyone or self.phone_allowed_emails)
         )
 
     @property
     def phone_allowed_emails(self) -> frozenset[str]:
+        """The allowed addresses; empty when anyone may sign in (*)."""
+        if self.phone_open_to_anyone:
+            return frozenset()
         return frozenset(email for email in self.phone_allowed_email.split(",") if email)
+
+    @property
+    def phone_open_to_anyone(self) -> bool:
+        return self.phone_allowed_email == "*"
 
     @property
     def extra_hosts(self) -> list[str]:

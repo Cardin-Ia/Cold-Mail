@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { Status } from "../../tracker/static/phone/rules.js";
-import { Dataset, localApi } from "../../tracker/static/phone/store.js";
+import { Dataset, localApi, searchTerms } from "../../tracker/static/phone/store.js";
 import { decodeHeaderValue, getAddresses, sync } from "../../tracker/static/phone/sync.js";
 
 const ME = "alex@student.example";
@@ -133,4 +133,29 @@ test("header helpers", () => {
   assert.equal(decodeHeaderValue("=?bogus?B?!!!?="), "=?bogus?B?!!!?=");
   assert.deepEqual(getAddresses('"Doe, Jane" <jane@a.example>, bob@b.example'),
     [{ name: "Doe, Jane", address: "jane@a.example" }, { name: "", address: "bob@b.example" }]);
+});
+
+test("search: any words, in any order, anywhere in the conversation", async () => {
+  const gmail = mailbox();
+  gmail.messages[0].payload.body.data = b64("Hi Jane,\n\nI loved your talk on Data Pipelines. Any summer roles?");
+  gmail.add({
+    id: "r1", thread: "t1", from: "jane@acme.example", to: ME, at: NOW - 3600_000,
+    headers: { "In-Reply-To": "<c1@x>" }, body: "Send me your resume!",
+  });
+  const store = new Dataset();
+  await run(gmail, store);
+  const api = localApi(store, options);
+  const found = async (q) => (await api.get(`/api/emails?q=${encodeURIComponent(q)}`)).emails.map((e) => e.contact_email);
+  assert.deepEqual(await found("pipelines"), ["jane@acme.example"]); // in what I sent
+  assert.deepEqual(await found("RESUME"), ["jane@acme.example"]); // in their reply
+  assert.deepEqual(await found("summer acme"), ["jane@acme.example"]); // body + company
+  assert.deepEqual(await found("summer initech"), []); // every word must match
+  assert.deepEqual(await found('"summer roles"'), ["jane@acme.example"]);
+  assert.deepEqual(await found('"roles summer"'), []); // a phrase keeps its order
+  assert.equal((await api.get("/api/emails?q=%20%20")).count, 2);
+});
+
+test("search terms", () => {
+  assert.deepEqual(searchTerms('  Data   "summer  roles" -x "unclosed phrase'), ["data", "summer roles", "-x", "unclosed phrase"]);
+  assert.deepEqual(searchTerms('""'), []);
 });

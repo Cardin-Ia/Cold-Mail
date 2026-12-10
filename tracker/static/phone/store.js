@@ -68,6 +68,19 @@ export class Dataset {
 
 // --- The /api/... answers ----------------------------------------------------------------
 
+/**
+ * A search box's words, lowercased. Every one must appear (in any order);
+ * "quoted words" must appear together, as a phrase.
+ */
+export function searchTerms(query) {
+  const terms = [];
+  for (const [, phrase, word] of query.toLowerCase().matchAll(/"([^"]*)"?|(\S+)/g)) {
+    const term = (phrase ?? word).trim().replace(/\s+/g, " ");
+    if (term) terms.push(term);
+  }
+  return terms;
+}
+
 const iso = (ms) => (ms === null ? null : new Date(ms).toISOString().replace(".000Z", "Z"));
 
 /**
@@ -93,9 +106,24 @@ export function localApi(dataset, options) {
     };
   }
 
-  function matches(email, search) {
-    const text = [email.company, email.contactEmail, email.contactName || "", email.subject].join("\n");
-    return text.toLowerCase().includes(search.toLowerCase());
+  // Everything searchable about an email, lowercased once per email and reused
+  // until its conversation changes (searching runs on every pause in typing).
+  const searchCache = new WeakMap();
+  function searchText(email) {
+    const messages = dataset.messages[email.id] || [];
+    const cached = searchCache.get(email);
+    if (cached && cached.messages === messages && cached.count === messages.length) return cached.text;
+    const text = [
+      email.company, email.contactEmail, email.contactName || "", email.subject,
+      ...messages.map((m) => m.body),
+    ].join("\n").toLowerCase();
+    searchCache.set(email, { messages, count: messages.length, text });
+    return text;
+  }
+
+  function matches(email, terms) {
+    const text = searchText(email);
+    return terms.every((term) => text.includes(term));
   }
 
   return {
@@ -117,11 +145,11 @@ export function localApi(dataset, options) {
       }
       if (pathname === "/api/emails") {
         const status = searchParams.get("status");
-        const search = (searchParams.get("q") || "").trim();
+        const terms = searchTerms(searchParams.get("q") || "");
         const followUp = searchParams.get("follow_up");
         const emails = newestFirst
           .filter((e) => !status || e.status === status)
-          .filter((e) => !search || matches(e, search))
+          .filter((e) => !terms.length || matches(e, terms))
           .map((e) => emailOut(e, today, opts))
           .filter((e) => !followUp || e.follow_up === followUp);
         return { count: emails.length, emails };

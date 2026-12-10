@@ -130,6 +130,11 @@ def make_router(settings: Settings, google: Google | None = None) -> APIRouter:
     redirect_uri = f"{settings.public_url}/auth/callback"
     allowed = settings.phone_allowed_emails
 
+    def may_sign_in(email: str) -> bool:
+        if not email:
+            return False
+        return settings.phone_open_to_anyone or email in allowed
+
     def client() -> Google:
         if not settings.phone_enabled:
             raise HTTPException(status_code=404)
@@ -197,13 +202,13 @@ def make_router(settings: Settings, google: Google | None = None) -> APIRouter:
             email = google.profile_email(tokens["access_token"]).lower()
         except (GoogleError, KeyError):
             email = ""
-        if not refresh_token or granted != {SCOPE} or email not in allowed:
+        if not refresh_token or granted != {SCOPE} or not may_sign_in(email):
             # Someone else's account, or more access than read-only: undo it.
             for token in (refresh_token, tokens.get("access_token", "")):
                 if token:
                     with contextlib.suppress(GoogleError):
                         google.revoke(token)
-            return back_to_app("wrong_account" if email and email not in allowed else "failed")
+            return back_to_app("wrong_account" if email and not may_sign_in(email) else "failed")
 
         response = back_to_app("ok")
         response.delete_cookie(STATE_COOKIE, path=COOKIE_PATH)

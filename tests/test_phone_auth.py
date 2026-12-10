@@ -176,6 +176,19 @@ def test_several_people_can_each_sign_in_on_their_own_phone(google):
         assert sign_in(friends_phone).headers["location"] == "/my/?auth=wrong_account"
 
 
+def test_star_lets_any_google_account_sign_in(google):
+    app = create_app(settings(phone_allowed_email="*"), google=google)
+    with TestClient(app, base_url=ORIGIN, follow_redirects=False) as anyones_phone:
+        start = urlsplit(anyones_phone.get("/auth/start").headers["location"])
+        assert "login_hint" not in parse_qs(start.query)
+        google.account = "stranger@example.com"
+        assert sign_in(anyones_phone).headers["location"] == "/my/?auth=ok"
+        assert anyones_phone.post("/auth/token").status_code == 200
+        # Still read-only, whoever it is.
+        google.scope = f"{SCOPE} https://www.googleapis.com/auth/gmail.send"
+        assert sign_in(anyones_phone).headers["location"] == "/my/?auth=failed"
+
+
 def test_allowed_emails_are_checked():
     assert settings(phone_allowed_email="A@x.com, b@y.com").phone_allowed_emails == {
         "a@x.com",
@@ -183,6 +196,8 @@ def test_allowed_emails_are_checked():
     }
     with pytest.raises(ValueError):
         settings(phone_allowed_email="me@x.com, not an email")
+    with pytest.raises(ValueError):
+        settings(phone_allowed_email="me@x.com, *")  # ambiguous: anyone, or a list?
 
 
 @pytest.mark.parametrize(

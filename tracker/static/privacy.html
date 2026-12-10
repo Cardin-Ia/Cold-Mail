@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy · Cold Email Tracker</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="prose">
+    <h1>Privacy</h1>
+    <p class="muted">Cold Email Tracker at <code>/my/</code>: what it reads, where it keeps it, and how to remove it.</p>
+
+    <h2>What it reads</h2>
+    <p>With your permission, the app reads your Gmail with <strong>read-only</strong> access
+      (<code>gmail.readonly</code>). It can't send, delete, label or change anything. It reads the emails you
+      sent that start a conversation (by default the last 60 days, narrowed by the search in Settings), the
+      replies in those conversations, and delivery-failure notices.</p>
+
+    <h2>Where your emails are kept</h2>
+    <p><strong>Only on your own device.</strong> Your browser downloads them straight from Google
+      (<code>gmail.googleapis.com</code>) and saves them in its own storage. They are never sent to this
+      website's server or to anyone else.</p>
+
+    <h2>What the server handles</h2>
+    <p>The server only signs you in. When you sign in, it checks which Google account you used and, if allowed,
+      puts a sign-in token in a cookie on your device, so you don't have to sign in every hour. When the app
+      needs to read Gmail, your device sends that cookie and gets a short-lived access token back. The server
+      doesn't keep your tokens or your email address afterwards, has no database of users, and never requests
+      your emails.</p>
+
+    <h2>Removing it</h2>
+    <ul>
+      <li><strong>Settings → Delete data on this phone</strong> erases everything the app saved on your device.</li>
+      <li><strong>Settings → Sign out of Gmail</strong> revokes the app's access and deletes the sign-in cookie.</li>
+      <li>You can also remove access any time at
+        <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
+    </ul>
+
+    <h2>Google user data</h2>
+    <p>The app's use of information received from Google APIs adheres to the
+      <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data
+      Policy</a>, including the Limited Use requirements. Your data isn't sold, shared, used for ads, or used to
+      train AI models.</p>
+
+    <h2>Questions</h2>
+    <p>The code is open source: <a href="https://github.com/Cardin-Ia/Cold-Mail">github.com/Cardin-Ia/Cold-Mail</a>.
+      Questions or problems can be raised there as an issue.</p>
+
+    <p><a href="/my/">← Back to the app</a></p>
+  </main>
+</body>
+</html>

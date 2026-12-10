@@ -488,7 +488,10 @@ limited by:
   profile against `PHONE_ALLOWED_EMAIL` (comma-separated, for a few friends) and
   revokes the token of anyone else. A stranger who finds the URL gets nothing.
   Friends don't share anything: each cookie, and each phone's data, belongs to
-  one person.
+  one person. `*` opens it to any Google account; that's a deliberate setting,
+  never a default, and can't be mixed with a list. Opening it doesn't change what
+  the server stores (nothing), but it does mean strangers trust it with their
+  sign-in tokens, so `/privacy.html` says exactly what it handles.
 - **Read-only, checked.** It refuses (and revokes) a sign-in whose granted scopes
   are anything other than exactly `gmail.readonly`.
 - **CSRF.** Sign-in carries a random `state` value, checked against a short-lived
