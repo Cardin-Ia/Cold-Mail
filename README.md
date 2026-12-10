@@ -179,7 +179,7 @@ minutes, once):
    Publish app**.
 
 Why this design, and what the server can and can't see:
-[design notes, section 12](docs/DESIGN.md#12-a-phone-app-with-real-gmail).
+[design notes, section 12](docs/DESIGN.md#12-a-web-app-with-real-gmail).
 
 ## Quick start (demo data, no Google account needed)
 

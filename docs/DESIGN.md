@@ -450,7 +450,7 @@ visible from the phone.
 running both commands. An always-on machine (an old laptop, a Raspberry Pi)
 would remove that limit with the same setup.
 
-## 12. A phone app with real Gmail
+## 12. A web app with real Gmail
 
 Section 11 needs the laptop to be on. The goal here: real Gmail on the iPhone with
 no laptop, no App Store, and no signing in every time you open it, without giving
