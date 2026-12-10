@@ -274,3 +274,23 @@ def test_gmail_mode_answers_a_host_listed_in_allowed_hosts(tmp_path):
 def test_gmail_mode_refuses_requests_not_addressed_to_localhost(gmail_app, host):
     with TestClient(gmail_app, base_url=f"http://{host}") as remote:
         assert remote.get("/api/emails").status_code == 400
+
+
+# --- A retired address -----------------------------------------------------------
+
+
+def test_a_retired_address_redirects_every_page_to_the_new_one():
+    new = "https://cold-email-tracker-wl5j.onrender.com"
+    settings = Settings(_env_file=None, app_mode=Mode.DEMO, redirect_to=new + "/")
+    with TestClient(create_app(settings), follow_redirects=False) as old:
+        response = old.get("/my/?auth=ok")
+        assert response.status_code == 308
+        assert response.headers["location"] == f"{new}/my/?auth=ok"
+        assert old.get("/").headers["location"] == f"{new}/"
+        assert old.post("/auth/token").headers["location"] == f"{new}/auth/token"
+        assert old.get("/api/health").status_code == 200  # Render's health check
+
+
+def test_redirect_to_must_be_an_https_origin():
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, redirect_to="cold-email-tracker-wl5j.onrender.com")

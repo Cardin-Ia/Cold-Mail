@@ -19,8 +19,12 @@ services:
     envVars:
       - key: APP_MODE
         value: demo
+      # This copy's own address, like https://my-tracker.onrender.com: set it in the
+      # dashboard once Render shows it. (The live site is
+      # https://cold-email-tracker-wl5j.onrender.com; the service this Blueprint
+      # first created now only redirects there, with REDIRECT_TO.)
       - key: PUBLIC_URL
-        value: https://cold-email-tracker-demo.onrender.com
+        sync: false
       # Secrets: set these in the dashboard (Environment), never in this file.
       - key: PHONE_CLIENT_ID
         sync: false

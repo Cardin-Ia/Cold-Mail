@@ -6,13 +6,13 @@ I send about ten cold internship emails a day from Gmail. This app shows them al
 in one place: who I emailed, whether they replied or the email bounced, and who
 I should follow up with today.
 
-**Use it:** <https://cold-email-tracker-demo.onrender.com/my/>. It works in any browser: sign in with
+**Use it:** <https://cold-email-tracker-wl5j.onrender.com/my/>. It works in any browser: sign in with
 Google and see your own emails, with nothing to install. On an iPhone you can
 [add it to your Home Screen](#add-it-to-your-home-screen-iphone) like an app.
 It reads Gmail with **read-only** access, and your emails are stored only on your
 own device, never on the server. See [how to use it](#use-the-web-app).
 
-**Demo with fake data:** <https://cold-email-tracker-demo.onrender.com> (no sign-in; the free server
+**Demo with fake data:** <https://cold-email-tracker-wl5j.onrender.com> (no sign-in; the free server
 takes about a minute to wake up if nobody has visited for a while).
 
 ![Dashboard with today's replies, follow-ups due, overdue follow-ups and the email table](docs/screenshots/dashboard.png)
@@ -93,10 +93,10 @@ flowchart LR
 
 ### In any browser
 
-1. Open **<https://cold-email-tracker-demo.onrender.com/my/>** on your phone or computer, in any browser.
+1. Open **<https://cold-email-tracker-wl5j.onrender.com/my/>** on your phone or computer, in any browser.
 2. Tap **Sign in with Google** and pick your Gmail account.
 3. Google warns that it hasn't verified the app. Tap **Advanced**, then **Go to
-   cold-email-tracker-demo.onrender.com**, and allow **read-only** access.
+   cold-email-tracker-wl5j.onrender.com**, and allow **read-only** access.
 
 The first sync reads the emails you sent in the last 60 days. After that, every
 time you open the app it checks Gmail for new emails and replies. Your emails are
@@ -111,7 +111,7 @@ The server just signs you in and never sees them ([privacy](tracker/static/priva
 
 It then opens full screen from its own icon, like an app, with no App Store.
 
-1. Open <https://cold-email-tracker-demo.onrender.com/my/> in **Safari**.
+1. Open <https://cold-email-tracker-wl5j.onrender.com/my/> in **Safari**.
 2. Tap **Share** (the square with the arrow), then **Add to Home Screen**.
 3. Leave **Open as Web App** on, tap **Add**, then open it from the Home Screen
    and sign in there. A Home Screen app keeps its own storage, separate from Safari,
@@ -145,7 +145,7 @@ instead. Every update to the code reaches the app the next time it opens.
 
 ### Try the demo first (fake data)
 
-<https://cold-email-tracker-demo.onrender.com> shows the same app filled with generated fake companies, with no sign-in.
+<https://cold-email-tracker-wl5j.onrender.com> shows the same app filled with generated fake companies, with no sign-in.
 
 ## Hosting your own copy
 
@@ -160,7 +160,7 @@ minutes, once):
    **Authorized redirect URI** (your own site's address):
 
    ```
-   https://cold-email-tracker-demo.onrender.com/auth/callback
+   https://cold-email-tracker-wl5j.onrender.com/auth/callback
    ```
 
 3. In the [Render dashboard](https://dashboard.render.com), deploy this repo (see
@@ -168,7 +168,7 @@ minutes, once):
 
    | Key | Value |
    |---|---|
-   | `PUBLIC_URL` | your site's address, like `https://cold-email-tracker-demo.onrender.com` |
+   | `PUBLIC_URL` | your site's address, like `https://cold-email-tracker-wl5j.onrender.com` |
    | `PHONE_CLIENT_ID` | the client ID |
    | `PHONE_CLIENT_SECRET` | the client secret |
    | `PHONE_ALLOWED_EMAIL` | who may sign in: your Gmail address, several separated by commas, or `*` for anyone |
@@ -310,7 +310,7 @@ day 8. Replied and bounced emails need no follow-up.
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                              # 209 tests, about two seconds
+pytest                              # 211 tests, about two seconds
 node --test tests/js/*.test.mjs     # 24 tests for the web app's JavaScript
 ruff check . && ruff format --check .
 ```
@@ -331,6 +331,11 @@ that deploys the demo and the web app on Render's free tier:
 
 1. Sign in to Render with GitHub.
 2. Click **New → Blueprint**, pick this repository and click **Apply**.
+3. Once Render shows the new site's address, add it as `PUBLIC_URL` under the
+   service's **Environment**.
+
+Moving to a new address? Set `REDIRECT_TO` on the old service to the new address,
+and every old link and Home Screen icon is sent to the same page there.
 
 The service runs with `APP_MODE=demo` and installs only `requirements.txt` (no
 Google libraries). Its only secrets are the web app's sign-in settings, which you

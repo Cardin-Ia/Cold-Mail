@@ -2,7 +2,7 @@
   "id": "/my/",
   "name": "My Cold Emails",
   "short_name": "My Emails",
-  "description": "Your cold emails, read from Gmail by this phone and kept only on it.",
+  "description": "Your cold emails, read from Gmail by your browser and kept only on your device.",
   "start_url": "/my/",
   "scope": "/",
   "display": "standalone",

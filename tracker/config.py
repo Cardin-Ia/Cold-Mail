@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     phone_client_secret: SecretStr = SecretStr("")
     phone_allowed_email: str = ""
 
+    # Set on a retired copy of the site: every page answers with a permanent
+    # redirect to the same path here, e.g. https://cold-email-tracker-wl5j.onrender.com
+    redirect_to: str = ""
+
     @field_validator("timezone")
     @classmethod
     def _known_timezone(cls, value: str) -> str:
@@ -75,7 +79,7 @@ class Settings(BaseSettings):
                 )
         return ",".join(hosts)
 
-    @field_validator("public_url")
+    @field_validator("public_url", "redirect_to")
     @classmethod
     def _https_origin(cls, value: str) -> str:
         value = value.strip().rstrip("/")

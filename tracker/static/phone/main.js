@@ -1,8 +1,9 @@
-// The phone app (/my/): your real Gmail, read by this phone and stored only on it.
+// The web app (/my/): your real Gmail, read by your browser and stored only on your
+// device. (The folder is called phone/ because it started as an iPhone app.)
 //
-//   phone ──(cookie)──> /auth/token on the server ──> Google: a 1-hour access token
-//   phone ──(token)───> gmail.googleapis.com: read-only, straight from the phone
-//   phone ──────────── IndexedDB: emails and conversations, never sent anywhere
+//   browser ──(cookie)──> /auth/token on the server ──> Google: a 1-hour access token
+//   browser ──(token)───> gmail.googleapis.com: read-only, straight from the browser
+//   browser ──────────── IndexedDB: emails and conversations, never sent anywhere
 //
 // The server's only job is sign-in (tracker/phone_auth.py): it holds the OAuth client
 // secret and keeps the long-lived refresh token in an HttpOnly cookie, so you don't
@@ -18,7 +19,7 @@ import { HEADERS, sync } from "./sync.js";
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 const MIN_SYNC_GAP_MS = 2 * 60_000; // opening the app twice in a minute doesn't sync twice
 // Every email you sent that starts a conversation is imported; the "Show emails
-// that mention" box then filters on the phone, instantly, without re-reading Gmail.
+// that mention" box then filters on this device, instantly, without re-reading Gmail.
 const GMAIL_QUERY = "in:sent";
 const DEFAULT_SETTINGS = { topics: "", followUpDays: DEFAULT_FOLLOW_UP_DAYS, lookbackDays: 60 };
 const TOPIC_DELAY_MS = 300;
@@ -153,9 +154,9 @@ function describe(report) {
 }
 
 /**
- * Bring the phone's copy up to date with Gmail. Skipped if it ran a moment ago,
- * unless `force` (the Refresh button). Never throws: problems show in the phone bar,
- * and the emails already on the phone stay on screen.
+ * Bring this device's copy up to date with Gmail. Skipped if it ran a moment ago,
+ * unless `force` (the Refresh button). Never throws: problems show in the status bar,
+ * and the emails already saved stay on screen.
  */
 async function syncWithGmail({ force = false } = {}) {
   await ready;
@@ -183,7 +184,7 @@ async function syncWithGmail({ force = false } = {}) {
         showStatus("Gmail sign-in isn't set up on this server yet. See \"Hosting your own copy\" in the README.");
       } else {
         console.error(error);
-        showStatus(`Couldn't reach Gmail (${error.message}). Showing what's saved on this phone.`);
+        showStatus(`Couldn't reach Gmail (${error.message}). Showing what's saved in this browser.`);
       }
     } finally {
       running = null;
@@ -196,11 +197,11 @@ async function signOut() {
   await fetch("/auth/logout", { method: "POST", credentials: "same-origin" }).catch(console.error);
   token = null;
   showSignedIn(false);
-  showStatus("Signed out. Your emails stay on this phone until you delete them.");
+  showStatus("Signed out. Your emails stay in this browser until you delete them.");
 }
 
 async function deleteLocalData() {
-  if (!confirm("Delete every email this app saved on this phone? Gmail isn't changed.")) return;
+  if (!confirm("Delete every email this app saved in this browser? Gmail isn't changed.")) return;
   await Promise.all([remove("dataset"), remove("settings")]).catch(console.error);
   Object.assign(dataset, new Dataset());
   settings = { ...DEFAULT_SETTINGS };

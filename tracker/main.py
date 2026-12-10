@@ -19,6 +19,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -175,6 +176,18 @@ def create_app(
         # web page points its own domain at 127.0.0.1 to read local servers.
         allowed = [*LOCAL_HOSTS, *settings.extra_hosts]
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed)
+
+    if settings.redirect_to:
+        # A retired address: send every visit, and old links and bookmarks, to the
+        # same page on the new one. 308 keeps the method, and browsers remember it.
+        @app.middleware("http")
+        async def moved(request: Request, call_next):
+            if request.url.path == "/api/health":  # keep the host's health check green
+                return await call_next(request)
+            target = settings.redirect_to + request.url.path
+            if request.url.query:
+                target += "?" + request.url.query
+            return RedirectResponse(target, status_code=308)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
