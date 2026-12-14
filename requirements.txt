@@ -1,5 +1,5 @@
 # Web app only. This is all the public demo installs: no Google libraries.
-fastapi==0.165.2
+fastapi==0.167.0
 uvicorn[standard]==0.56.0
 pydantic-settings==2.16.4
 python-dotenv==1.2.4

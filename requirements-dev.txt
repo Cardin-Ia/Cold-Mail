@@ -2,4 +2,4 @@
 -r requirements-gmail.txt
 pytest==9.2.0
 httpx2==2.18.1  # HTTP client behind FastAPI's TestClient
-ruff==0.17.6
+ruff==0.17.7
