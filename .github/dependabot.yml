@@ -1,0 +1,16 @@
+# Weekly pull requests when a dependency has an update or a security fix.
+# The tests workflow runs on each one, and Render only deploys a commit once
+# those tests pass.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
